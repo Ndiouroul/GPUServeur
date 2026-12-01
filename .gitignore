@@ -1,5 +1,6 @@
 # Hidden files
 .*
+git_info
 !.gitignore
 
 # Cache files
