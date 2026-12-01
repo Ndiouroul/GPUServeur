@@ -28,10 +28,12 @@
 GPUServeur/
 ├── docker-compose.yml          # PostgreSQL + ArangoDB + SeaweedFS + application
 ├── dockerfiles/
-│   └── Dockerfile              # image Python 3.12, requirements/prod.txt
+│   ├── Dockerfile              # image Python 3.12, requirements/prod.txt
+│   └── inference.Dockerfile    # image PyTorch CUDA (profil `gpu`)
 ├── requirements/
 │   ├── base.txt                # socle commun (SQLAlchemy, Arango, boto3, Kafka, ...)
-│   └── prod.txt                # -r base.txt
+│   ├── prod.txt                # -r base.txt
+│   └── inference.txt           # -r base.txt + transformers/accelerate
 ├── .env.example
 ├── .dockerignore
 ├── seaweedfs-s3.json           # identifiants S3 de développement
@@ -61,9 +63,22 @@ docker compose down          # conserve les volumes
 docker compose down -v       # supprime les données locales
 ```
 
+## Profil GPU (optionnel)
+
+Le serveur d'inférence est derrière le profil Compose `gpu` :
+
+```bash
+docker compose --profile gpu up -d --build inference
+curl http://localhost:8006/health
+```
+
+Il nécessite le runtime NVIDIA et une carte GPU visible par Docker. L'image
+`pytorch/pytorch:...-cuda...` est volumineuse ; elle n'est pas construite par
+`docker compose up` sans le profil.
+
 ## Bootstrap
 
-Le module `bootstrap` initialise, dans cet ordre :
+Le module `bootstrap/` initialise, dans cet ordre :
 
 1. attente de PostgreSQL, ArangoDB et SeaweedFS ;
 2. migrations PostgreSQL (Alembic si `alembic.ini`, sinon scripts SQL) ;
