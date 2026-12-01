@@ -27,6 +27,15 @@ def create_app() -> Flask:
     def health() -> tuple[dict, int]:
         return {"status": "ok", "project": settings.project, "placeholder": True}, 200
 
+    @app.get("/")
+    def index() -> tuple[str, int]:
+        return (
+            f"<html><body><h1>GPUServeur —placeholder</h1>"
+            f"<p>API health: <code>/health</code></p>"
+            f"</body></html>",
+            200,
+        )
+
     return app
 
 

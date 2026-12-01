@@ -99,7 +99,7 @@ services:
     image: gpuserv/app:dev
     environment: *app-env
     ports:
-      - "${APP_PORT:-8005}:8000"
+      - "5002:8000"
     volumes:
       - ./storage:/app/storage
       - ./model:/app/model

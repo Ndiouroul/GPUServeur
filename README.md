@@ -20,7 +20,7 @@
 | PostgreSQL | transactions et données relationnelles | `5437` |
 | ArangoDB | graphe métier (collections + arêtes) | `8534` |
 | SeaweedFS (S3) | images, documents, médias | `8338` |
-| Application | API / interface web | `8005` |
+| Application | API / interface web | `5002` |
 
 ## Fichiers ajoutés
 
