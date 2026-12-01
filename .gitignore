@@ -1,0 +1,21 @@
+# Hidden files
+.*
+!.gitignore
+
+# Cache files
+__pycache__/
+*.py[cod]
+*$py.class
+*.cache
+.cache/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+*.egg-info/
+.eggs/
+.npm/
+node_modules/.cache/
+
+# Model files
+*.gguf
