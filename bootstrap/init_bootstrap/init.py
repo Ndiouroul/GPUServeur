@@ -89,45 +89,73 @@ def _seaweed_factory(settings: Settings) -> Callable[[], BaseClient]:
     return factory
 
 
+def _create_collection(
+    database: StandardDatabase, name: str, *, edge: bool = False
+) -> None:
+    if database.has_collection(name):
+        return
+    try:
+        database.create_collection(name, edge=edge)
+        logger.info(
+            "%s Arango créée : %s",
+            "Edge collection" if edge else "Collection",
+            name,
+        )
+    except Exception:  # noqa: BLE001 - course entre replicas
+        if not database.has_collection(name):
+            raise
+
+
 def ensure_arango_schema(
     database: StandardDatabase, schema: ArangoSchema
 ) -> None:
     for name in schema.collections:
-        if not database.has_collection(name):
-            database.create_collection(name)
-            logger.info("Collection Arango créée : %s", name)
+        _create_collection(database, name)
 
     for name in schema.edge_collections:
-        if not database.has_collection(name):
-            database.create_collection(name, edge=True)
-            logger.info("Edge collection Arango créée : %s", name)
+        _create_collection(database, name, edge=True)
 
     for graph in schema.graphs:
         if database.has_graph(graph.name):
             continue
-        database.create_graph(
-            graph.name,
-            edge_definitions=[
-                {
-                    "edge_collection": edge.edge_collection,
-                    "from_vertex_collections": list(
-                        edge.from_vertex_collections
-                    ),
-                    "to_vertex_collections": list(edge.to_vertex_collections),
-                }
-                for edge in graph.edges
-            ],
-        )
-        logger.info("Graphe Arango créé : %s", graph.name)
+        try:
+            database.create_graph(
+                graph.name,
+                edge_definitions=[
+                    {
+                        "edge_collection": edge.edge_collection,
+                        "from_vertex_collections": list(
+                            edge.from_vertex_collections
+                        ),
+                        "to_vertex_collections": list(
+                            edge.to_vertex_collections
+                        ),
+                    }
+                    for edge in graph.edges
+                ],
+            )
+            logger.info("Graphe Arango créé : %s", graph.name)
+        except Exception:  # noqa: BLE001 - course entre replicas
+            if not database.has_graph(graph.name):
+                raise
 
 
 def ensure_buckets(s3: BaseClient, buckets: Iterable[str]) -> None:
     for bucket in buckets:
         try:
             s3.head_bucket(Bucket=bucket)
+            continue
         except ClientError:
+            pass
+        try:
             s3.create_bucket(Bucket=bucket)
             logger.info("Bucket SeaweedFS créé : %s", bucket)
+        except ClientError as exc:
+            # Un autre replica a pu créer le bucket entre-temps.
+            try:
+                s3.head_bucket(Bucket=bucket)
+            except ClientError:
+                raise exc
 
 
 def ensure_topics(settings: Settings, topics: Iterable[str]) -> None:

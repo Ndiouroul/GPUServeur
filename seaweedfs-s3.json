@@ -1,0 +1,20 @@
+{
+  "identities": [
+    {
+      "name": "gpuserv",
+      "credentials": [
+        {
+          "accessKey": "cons",
+          "secretKey": "cons-secret"
+        }
+      ],
+      "actions": [
+        "Admin",
+        "Read",
+        "Write",
+        "List",
+        "Tagging"
+      ]
+    }
+  ]
+}

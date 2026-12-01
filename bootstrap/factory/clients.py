@@ -35,7 +35,11 @@ def create_arango_database(settings: ArangoSettings) -> StandardDatabase:
         "_system", username=settings.username, password=settings.password
     )
     if not sys_db.has_database(settings.database):
-        sys_db.create_database(settings.database)
+        try:
+            sys_db.create_database(settings.database)
+        except Exception:  # noqa: BLE001 - course entre replicas
+            if not sys_db.has_database(settings.database):
+                raise
     return client.db(
         settings.database,
         username=settings.username,
