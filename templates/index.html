@@ -3,22 +3,160 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>GPUServeur — Plateforme de reconstruction</title>
+    <title>GPUServeur — Plateforme GPU & modèles</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <style>
-        body { font-family: Arial, sans-serif; max-width: 800px; margin: 40px auto; padding: 20px; }
-        .container { background: #f5f5f5; border-radius: 8px; padding: 20px; }
-        h1 { color: #333; }
-        .endpoint { background: #e8e8e8; padding: 10px; margin: 10px 0; border-radius: 4px; }
-        code { background: #ddd; padding: 2px 4px; border-radius: 3px; }
+        :root {
+            --violet: #7c3aed;
+            --violet-dark: #5b21b6;
+            --violet-soft: #ede9fe;
+            --navy: #0f172a;
+            --slate: #334155;
+            --muted: #64748b;
+            --line: #e2e8f0;
+            --bg: #f8fafc;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: 'Inter', system-ui, sans-serif; background: var(--bg); color: var(--slate); line-height: 1.6; }
+        a { color: inherit; }
+        .container { max-width: 1160px; margin: 0 auto; padding: 0 22px; }
+        .nav { background: var(--navy); color: #fff; }
+        .nav .container { display: flex; align-items: center; justify-content: space-between; min-height: 66px; gap: 18px; flex-wrap: wrap; }
+        .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 1.2rem; }
+        .brand .mark { width: 34px; height: 34px; border-radius: 9px; background: linear-gradient(135deg, var(--violet), #a78bfa); display: grid; place-items: center; font-size: 0.95rem; }
+        .nav-links { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; }
+        .nav-links a { text-decoration: none; font-size: 0.92rem; color: #cbd5e1; }
+        .nav-links a:hover { color: #fff; }
+        .nav-auth { display: flex; align-items: center; gap: 10px; }
+        .nav-auth a { text-decoration: none; font-size: 0.9rem; }
+        .nav-auth .login { color: #e2e8f0; padding: 8px 12px; }
+        .nav-auth .signup { background: var(--violet); color: #fff; padding: 9px 16px; border-radius: 8px; font-weight: 600; }
+        .nav-auth .signup:hover { background: var(--violet-dark); }
+        .hero { background: radial-gradient(circle at 80% 0%, #312e81 0%, var(--navy) 55%); color: #fff; padding: 84px 0 76px; }
+        .hero .eyebrow { display: inline-block; background: rgba(124,58,237,0.22); color: #c4b5fd; border: 1px solid rgba(167,139,250,0.4); padding: 6px 14px; border-radius: 999px; font-size: 0.78rem; letter-spacing: 0.04em; text-transform: uppercase; }
+        .hero h1 { font-size: clamp(2.2rem, 5vw, 3.4rem); line-height: 1.15; margin: 20px 0 16px; max-width: 760px; }
+        .hero h1 span { color: #a78bfa; }
+        .hero p { color: #cbd5e1; max-width: 640px; font-size: 1.05rem; }
+        .hero-actions { display: flex; gap: 14px; margin-top: 30px; flex-wrap: wrap; }
+        .btn { display: inline-block; padding: 13px 26px; border-radius: 9px; text-decoration: none; font-weight: 600; font-size: 0.95rem; transition: transform 0.2s, background 0.2s; }
+        .btn-primary { background: var(--violet); color: #fff; }
+        .btn-primary:hover { background: var(--violet-dark); transform: translateY(-2px); }
+        .btn-ghost { border: 1px solid rgba(203,213,225,0.5); color: #e2e8f0; }
+        .btn-ghost:hover { background: rgba(255,255,255,0.08); }
+        .section { padding: 64px 0; }
+        .section-title { text-align: center; margin-bottom: 40px; }
+        .section-title h2 { font-size: 1.9rem; color: var(--navy); }
+        .section-title p { color: var(--muted); margin-top: 8px; }
+        .grid { display: grid; gap: 22px; }
+        .grid-4 { grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
+        .card { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 26px; transition: transform 0.2s, box-shadow 0.2s; }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 16px 40px rgba(15,23,42,0.08); }
+        .card .icon { width: 46px; height: 46px; border-radius: 11px; background: var(--violet-soft); color: var(--violet); display: grid; place-items: center; font-size: 1.25rem; margin-bottom: 16px; }
+        .card h3 { color: var(--navy); font-size: 1.05rem; margin-bottom: 8px; }
+        .card p { color: var(--muted); font-size: 0.92rem; }
+        .card code { background: #f1f5f9; padding: 1px 6px; border-radius: 4px; font-size: 0.85rem; color: var(--violet-dark); }
+        .stats { background: var(--navy); color: #fff; }
+        .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 24px; text-align: center; }
+        .stat strong { display: block; font-size: 2.1rem; color: #a78bfa; }
+        .stat span { color: #94a3b8; font-size: 0.9rem; }
+        .cta { background: linear-gradient(135deg, var(--violet), #4f46e5); color: #fff; border-radius: 18px; padding: 48px 36px; text-align: center; }
+        .cta h2 { font-size: 1.8rem; margin-bottom: 10px; }
+        .cta p { color: #e9d5ff; margin-bottom: 24px; }
+        .cta .btn { background: #fff; color: var(--violet-dark); }
+        footer { background: var(--navy); color: #94a3b8; text-align: center; padding: 26px 0; font-size: 0.88rem; }
     </style>
 </head>
 <body>
-    <div class="container">
-        <h1>GPUServeur — Plateforme de reconstruction</h1>
-        <p>API disponible via <code>/api/v1/*</code></p>
-        <p>Health check: <code>/health</code></p>
-        <h2>Endpoints disponibles :</h2>
-        <div class="endpoint"><code>/api/v1/models</code> - Liste des modèles</div>
-        <div class="endpoint"><code>/api/v1/datasets</code> - Liste des datasets</div>
-    </body>
+    <nav class="nav">
+        <div class="container">
+            <span class="brand"><span class="mark">GPU</span> GPUServeur</span>
+            <span class="nav-links">
+                <a href="{{ url_for('index') }}">Accueil</a>
+                <a href="/api/v1/models">Modèles</a>
+                <a href="/api/v1/datasets">Datasets</a>
+                <a href="/health">Santé</a>
+            </span>
+            <span class="nav-auth">
+                {% if session.get('email') %}
+                    <span style="color:#c4b5fd;font-size:.88rem;">{{ session.get('email') }}</span>
+                    <a class="login" href="{{ url_for('logout') }}">Déconnexion</a>
+                {% else %}
+                    <a class="login" href="{{ url_for('login_get') }}">Connexion</a>
+                    <a class="signup" href="{{ url_for('register_get') }}">Inscription</a>
+                {% endif %}
+            </span>
+        </div>
+    </nav>
+
+    <header class="hero">
+        <div class="container">
+            <span class="eyebrow">Plateforme de reconstruction</span>
+            <h1>Entraînez, hébergez et servez vos <span>modèles GPU</span> en toute simplicité.</h1>
+            <p>
+                GPUServeur centralise vos modèles, vos jeux de données et vos workers
+                d'inférence derrière une API unique et une interface claire.
+            </p>
+            <div class="hero-actions">
+                <a class="btn btn-primary" href="{{ url_for('login_get') }}">Se connecter</a>
+                <a class="btn btn-ghost" href="{{ url_for('register_get') }}">Créer un compte</a>
+            </div>
+        </div>
+    </header>
+
+    <section class="section">
+        <div class="container">
+            <div class="section-title">
+                <h2>Une plateforme, quatre piliers</h2>
+                <p>Tout ce qu'il faut pour industrialiser vos charges de travail GPU.</p>
+            </div>
+            <div class="grid grid-4">
+                <article class="card">
+                    <div class="icon">◈</div>
+                    <h3>Modèles</h3>
+                    <p>Cataloguez et versionnez vos modèles. Endpoint <code>/api/v1/models</code>.</p>
+                </article>
+                <article class="card">
+                    <div class="icon">▤</div>
+                    <h3>Datasets</h3>
+                    <p>Organisez vos jeux de données et suivez leur disponibilité via <code>/api/v1/datasets</code>.</p>
+                </article>
+                <article class="card">
+                    <div class="icon">⚡</div>
+                    <h3>Inférence</h3>
+                    <p>Déployez des workers GPU dédiés et exposez vos prédictions en quelques minutes.</p>
+                </article>
+                <article class="card">
+                    <div class="icon">♥</div>
+                    <h3>Supervision</h3>
+                    <p>Contrôlez la santé de la plateforme en temps réel avec <code>/health</code>.</p>
+                </article>
+            </div>
+        </div>
+    </section>
+
+    <section class="stats section">
+        <div class="container">
+            <div class="stats-grid">
+                <div class="stat"><strong>24/7</strong><span>Disponibilité API</span></div>
+                <div class="stat"><strong>GPU</strong><span>Workers dédiés</span></div>
+                <div class="stat"><strong>S3</strong><span>Stockage objets</span></div>
+                <div class="stat"><strong>v1</strong><span>API versionnée</span></div>
+            </div>
+        </div>
+    </section>
+
+    <section class="section">
+        <div class="container">
+            <div class="cta">
+                <h2>Prêt à servir vos modèles ?</h2>
+                <p>Créez votre compte et accédez au catalogue et à l'API de la plateforme.</p>
+                <a class="btn" href="{{ url_for('register_get') }}">Commencer maintenant</a>
+            </div>
+        </div>
+    </section>
+
+    <footer>GPUServeur — {{ project or 'gpuserv' }} — Reconstruction 2026</footer>
+</body>
 </html>
