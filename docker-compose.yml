@@ -99,7 +99,7 @@ services:
     image: gpuserv/app:dev
     environment: *app-env
     ports:
-      - "5002:8000"
+      - "5003:8000"
     volumes:
       - ./storage:/app/storage
       - ./model:/app/model
@@ -118,8 +118,8 @@ services:
     image: gpuserv/inference:dev
     profiles: ["gpu"]
     environment: *app-env
-    ports:
-      - "${INFERENCE_PORT:-8006}:8000"
+    expose:
+      - "8000"
     volumes:
       - ./storage:/app/storage
       - ./model:/app/model
