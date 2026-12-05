@@ -1,0 +1,9 @@
+{% extends "auth/_layout.html" %}
+{% block title %}Lien invalide{% endblock %}
+{% block card %}
+<div style="font-size:2.6rem;color:var(--red)"><i class="fa-solid fa-link-slash"></i></div>
+<h1>Lien invalide</h1>
+<p class="muted">{{ message }}</p>
+<p class="muted small">Pour un lien d'activation, demandez à l'agent ou au responsable qui a créé votre compte de vous en renvoyer un.</p>
+<div class="row"><a class="btn btn-outline" href="{{ url_for('auth.forgot') }}">Mot de passe oublié</a><a class="btn" href="{{ url_for('auth.login') }}">Connexion</a></div>
+{% endblock %}

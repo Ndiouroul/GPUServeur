@@ -1,0 +1,13 @@
+{% extends "auth/_layout.html" %}
+{% block title %}Activation du compte{% endblock %}
+{% block card %}
+<h1>Activez votre compte</h1>
+<p class="muted">Compte : <strong>{{ email }}</strong>. Choisissez vous-même votre pseudonyme et votre mot de passe : personne d'autre ne les connaîtra.</p>
+<form class="form" method="post">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="field"><label for="pseudo">Pseudonyme</label><input id="pseudo" name="pseudo" pattern="[A-Za-z0-9_.\-]{3,30}" required autocomplete="username"></div>
+  <div class="field"><label for="password">Mot de passe (8 caractères min., lettres et chiffres)</label><input id="password" type="password" name="password" minlength="8" required autocomplete="new-password"></div>
+  <div class="field"><label for="password2">Confirmation</label><input id="password2" type="password" name="password2" minlength="8" required autocomplete="new-password"></div>
+  <button class="btn btn-lg btn-block" type="submit">Activer mon compte</button>
+</form>
+{% endblock %}

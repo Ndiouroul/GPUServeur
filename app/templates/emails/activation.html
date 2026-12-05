@@ -1,0 +1,7 @@
+{% extends "emails/_layout.html" %}
+{% block content %}
+<h1 style="margin:0 0 14px;font-size:22px">Bienvenue sur GPUServeur</h1>
+<p style="font-size:15px;line-height:1.6;color:#26324a">Un compte <strong>{{ role }}</strong> a été créé pour vous. Cliquez sur le bouton pour choisir votre pseudonyme et votre mot de passe, puis complétez votre profil et vérifiez votre téléphone.</p>
+<p style="margin:24px 0"><a href="{{ link }}" style="display:inline-block;background:#1d5bd6;color:#fff;text-decoration:none;padding:13px 22px;border-radius:10px;font-weight:700">Activer mon compte</a></p>
+<p style="font-size:13px;color:#5b6780">Ce lien est personnel, à usage unique et expire dans 72 heures. Vous ne connaissez pas GPUServeur ? Ignorez simplement cet email.</p>
+{% endblock %}

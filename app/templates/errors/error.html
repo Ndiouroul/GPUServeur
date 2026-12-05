@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Erreur {{ code }}{% endblock %}
+{% block content %}
+<div class="narrow" style="padding:5rem 0;text-align:center">
+  <div style="font-size:4rem;font-weight:800;color:var(--blue-600);line-height:1">{{ code }}</div>
+  <h1 style="margin-top:.6rem">{{ message }}</h1>
+  <p class="muted">Si le problème persiste, contactez le support GPUServeur.</p>
+  <a class="btn" href="{{ url_for('public.home') }}">Retour à l'accueil</a>
+</div>
+{% endblock %}

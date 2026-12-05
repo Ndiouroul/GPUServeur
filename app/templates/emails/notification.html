@@ -1,0 +1,6 @@
+{% extends "emails/_layout.html" %}
+{% block content %}
+<h1 style="margin:0 0 14px;font-size:21px">{{ title }}</h1>
+{% if body %}<p style="font-size:15px;line-height:1.6;color:#26324a">{{ body }}</p>{% endif %}
+{% if link %}<p style="margin:22px 0"><a href="{{ (config.PUBLIC_BASE_URL or '') ~ link if link.startswith('/') else link }}" style="display:inline-block;background:#1d5bd6;color:#fff;text-decoration:none;padding:12px 20px;border-radius:10px;font-weight:700">Ouvrir GPUServeur</a></p>{% endif %}
+{% endblock %}

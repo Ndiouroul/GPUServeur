@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block body %}
+<main class="auth-wrap">
+  <aside class="auth-side">
+    <img src="{{ url_for('static', filename='img/logo-y.svg') }}" alt="" style="width:64px;margin-bottom:1.5rem">
+    <h2>{% block side_title %}Vos produits du quotidien, au point de votre quartier.{% endblock %}</h2>
+    <ul style="list-style:none;padding:0;display:grid;gap:.8rem;margin-top:1.5rem">
+      <li><i class="fa-solid fa-check" style="color:#86efac"></i> Commande en ligne, retrait au point</li>
+      <li><i class="fa-solid fa-check" style="color:#86efac"></i> Paiement Wave et Orange Money</li>
+      <li><i class="fa-solid fa-check" style="color:#86efac"></i> Crédit client progressif</li>
+      <li><i class="fa-solid fa-check" style="color:#86efac"></i> Comptes créés par nos agents de terrain</li>
+    </ul>
+  </aside>
+  <section class="auth-main"><div class="auth-card">{% block card %}{% endblock %}</div></section>
+</main>
+{% endblock %}
