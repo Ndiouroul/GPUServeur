@@ -1,0 +1,29 @@
+# Conteneur Processing de Y-GPU Server : entraînements (Full / LoRA / QLoRA), évaluations, exports.
+# Build : docker build -f dockerfiles/Dockerfile.processing -t ygpu/processing:dev .
+# Image de base CUDA ; sans GPU, l'entraînement reste possible sur CPU (petits modèles, périphérique « cpu »).
+ARG BASE_IMAGE=pytorch/pytorch:2.8.0-cuda12.8-cudnn9-runtime
+FROM ${BASE_IMAGE}
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    HF_HUB_DISABLE_TELEMETRY=1
+
+WORKDIR /app
+COPY requirements/app.txt requirements/processing.txt /tmp/
+RUN pip install -r /tmp/app.txt -r /tmp/processing.txt && rm /tmp/app.txt /tmp/processing.txt
+
+COPY --chown=root:root app/gpuserv /app/gpuserv
+COPY --chown=root:root app/templates /app/templates
+COPY --chown=root:root app/static /app/static
+RUN useradd --system --uid 10001 --create-home --home-dir /home/ygpu --shell /usr/sbin/nologin ygpu \
+    && mkdir -p /app/storage && chown ygpu:ygpu /app/storage && chmod 750 /app/storage
+
+USER ygpu
+ENV PYTHONPATH=/app \
+    STORAGE_PATH=/app/storage \
+    HF_HOME=/app/storage/hf-cache \
+    TRITON_CACHE_DIR=/tmp/triton
+
+CMD ["python", "-m", "gpuserv.processing"]

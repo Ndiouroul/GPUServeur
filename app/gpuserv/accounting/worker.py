@@ -9,7 +9,7 @@ import time
 
 from ..config import _dsn
 from ..db import make_engine
-from . import consumer, ledger
+from . import backup, consumer, ledger
 from .app import configure_from_env
 from .db import AccSession, create_all
 
@@ -47,6 +47,12 @@ def main():
             count, closed = tick(ops_engine)
             if count or closed:
                 log.info("%s événement(s) traité(s), %s clôture(s).", count, closed)
+            if backup.due():
+                try:
+                    backup.run()
+                except Exception:
+                    log.exception("Sauvegarde comptable en échec (nouvel essai au prochain tour)")
+                    time.sleep(60)
             if time.time() - last_integrity > 6 * 3600:
                 problems = ledger.integrity_check()
                 AccSession.commit()

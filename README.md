@@ -355,6 +355,28 @@ Un modèle ne devra pas prétendre vérifier visuellement une donnée qui ne peu
 
 La décision finale d'enregistrement appartiendra toujours à l'application cliente.
 
+## 6.4. Moteur d'inférence RustingStrata
+
+Le serveur GPU doit utiliser **RustingStrata comme moteur d'inférence principal** pour exécuter les modèles d'IA, notamment les modèles VLM chargés de la validation des images et des documents.
+
+- Installer et configurer RustingStrata dans l'environnement du serveur GPU.
+- Exploiter son API compatible OpenAI (`/v1/chat/completions` et `/v1/models`) pour communiquer avec les modèles.
+- Ne pas intégrer directement les moteurs d'inférence dans les projets Y-* : tous les appels aux modèles doivent passer par les API du serveur GPU.
+- Prévoir un gestionnaire capable de charger, décharger et sélectionner les modèles selon les tâches, les ressources VRAM disponibles et les priorités.
+- Séparer les instances conversationnelles des instances de validation VLM afin de maîtriser leur consommation de VRAM.
+- Centraliser les paramètres de lancement, les modèles, les journaux, les métriques et la gestion des erreurs.
+
+L'architecture doit rester modulaire afin de permettre le remplacement ou l'ajout d'un moteur d'inférence ultérieurement, sans modifier les API utilisées par les projets.
+
+**Mise en œuvre :**
+
+- **Binaire :** il est fourni par l'hôte dans `RUSTINGSTRATA_DIR`, monté en lecture seule dans le conteneur `inference`. La ligne de commande se règle par `YGPU_STRATA_ARGS`.
+- **Superviseur (`supervisor.py`) :** il démarre et arrête les instances, c'est-à-dire le chargement et le déchargement des modèles. Il contrôle leur santé par `/health` ou, à défaut, `/v1/models`. Il relève l'identifiant exact du modèle servi (`/v1/models`) et l'utilise dans les requêtes `/v1/chat/completions`. Il redémarre une instance défaillante, dans une limite donnée.
+- **Admission VRAM :** chaque démarrage est refusé si l'estimation (poids et cache KV) dépasse la VRAM disponible.
+- **Sélection :** le choix de l'instance tient compte de la tâche (conversation ou validation), de l'application et de la priorité.
+- **Séparation des instances :** chaque instance a un type, `conversation` ou `validation`, avec ses propres paramètres et sa propre réservation de VRAM.
+- **Modularité :** les moteurs se trouvent dans `app/gpuserv/engines/`. Un autre moteur s'ajoute par un module de même interface (`chat`, `health`, `models`), sans changement des API exposées aux projets.
+
 # 7. Training Manager
 
 Le deuxième grand pôle de Y-GPU Server sera consacré à la fabrication et à l'entraînement des modèles.
@@ -1163,6 +1185,21 @@ L'infrastructure Docker devra intégrer les composants suivants :
 Le monitoring devra permettre à l'administrateur de connaître à tout moment l'état des ressources matérielles et d'être averti avant qu'une saturation GPU ne compromette les services d'inférence.
 
 La surveillance et les alertes constituent une fonction essentielle de Y-GPU Server, compte tenu du partage des ressources GPU entre les demandes conversationnelles, les validations multimodales et les entraînements.
+
+Le serveur GPU doit utiliser **RustingStrata comme moteur d'inférence principal** pour exécuter les modèles d'IA, notamment les modèles VLM chargés de la validation des images et des documents.
+
+Voici le dépôt GitHub de **RustingStrata** :
+
+[https://github.com/RustingStudio/RustingStrata](https://github.com/RustingStudio/RustingStrata?utm_source=chatgpt.com)
+
+- Installer et configurer RustingStrata dans l'environnement du serveur GPU.
+- Exploiter son API compatible OpenAI (`/v1/chat/completions` et `/v1/models`) pour communiquer avec les modèles.
+- Ne pas intégrer directement les moteurs d'inférence dans les projets Y-* : tous les appels aux modèles doivent passer par les API du serveur GPU.
+- Prévoir un gestionnaire capable de charger, décharger et sélectionner les modèles selon les tâches, les ressources VRAM disponibles et les priorités.
+- Séparer les instances conversationnelles des instances de validation VLM afin de maîtriser leur consommation de VRAM.
+- Centraliser les paramètres de lancement, les modèles, les journaux, les métriques et la gestion des erreurs.
+
+L'architecture doit rester modulaire afin de permettre le remplacement ou l'ajout d'un moteur d'inférence ultérieurement, sans modifier les API utilisées par les projets.
 
 **L'administrateur doit pouvoir détecter les problèmes de ressources avant qu'ils ne deviennent des interruptions de service.**
 

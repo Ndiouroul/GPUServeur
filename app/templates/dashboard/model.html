@@ -1,0 +1,57 @@
+{% extends "base.html" %}{% from "partials/macros.html" import csrf, action %}
+{% block title %}{{ m.name }}{% endblock %}
+{% block content %}
+{% set here = url_for('dashboard.model', model_id=m.id) %}
+<div class="top"><div><h1>{{ m.name }} {{ m.status | status }}</h1><p class="mono">{{ m.hf_repo }}{% if m.revision and m.revision != 'main' %}@{{ m.revision }}{% endif %}</p></div>
+<div class="row">{% if m.hf_repo %}{{ action(here, 'refresh', 'Actualiser la fiche') }}{% endif %}{% if m.status != 'archived' %}{{ action(here, 'archive', 'Archiver', 'btn sm danger', 'Archiver ce modèle ?') }}{% endif %}</div></div>
+<div class="grid g3">
+<div class="card"><h3>Fiche technique</h3><dl class="kv small">
+  <dt>Famille</dt><dd>{{ m.family }}</dd><dt>Type</dt><dd>{{ m.kind }}</dd><dt>Application</dt><dd>{{ m.app_code or 'toutes' }}</dd>
+  <dt>Architecture</dt><dd>{{ m.architecture or '—' }}</dd><dt>Paramètres</dt><dd>{{ (m.params_b | num(2) ~ ' B') if m.params_b else '—' }}</dd>
+  <dt>Contexte</dt><dd>{{ m.context_length | num }}</dd><dt>Licence</dt><dd>{{ m.license or '—' }}</dd><dt>Multimodal</dt><dd>{{ 'oui' if m.multimodal else 'non' }}</dd></dl>
+  {% set c = (m.info or {}).get('compatibility') %}{% if c %}<h3 class="mt">Compatibilité</h3><ul class="small">{% for k, v in c.items() %}<li>{{ k }} : {{ v }}</li>{% endfor %}</ul>{% endif %}
+</div>
+<div class="card"><h3>Télécharger une version</h3>
+  {% if m.hf_repo %}<form method="post" class="form">{{ csrf() }}<input type="hidden" name="action" value="download">
+  <label>Fichiers (motifs, vide = dépôt complet)<input name="patterns" placeholder="*Q4_K_M.gguf mmproj*.gguf"></label>
+  <button class="btn sm">Mettre en file (Processing)</button></form>
+  <p class="small"><a href="{{ here }}?fichiers=1">Voir les fichiers du dépôt</a></p>
+  {% if tree %}<div class="table-wrap"><table class="table small"><tbody>{% for f in tree %}<tr><td class="mono">{{ f.path }}</td><td class="nowrap">{{ f.size | size }}</td><td><button type="button" class="btn sm ghost" data-fill="[name=patterns]" data-value="{{ f.path }}">Choisir</button></td></tr>{% endfor %}</tbody></table></div>{% endif %}
+  {% else %}<p class="muted">Modèle produit localement (entraînement).</p>{% endif %}
+</div>
+<div class="card"><h3>Notes</h3><form method="post" class="form">{{ csrf() }}<input type="hidden" name="action" value="notes"><textarea name="notes">{{ m.notes }}</textarea><button class="btn sm">Enregistrer</button></form></div>
+</div>
+<div class="card table-wrap"><h2>Versions</h2><table class="table"><thead><tr><th>Version</th><th>Source</th><th>Statut</th><th>Fichiers</th><th>Taille</th><th>Métriques</th><th>Date</th><th>Actions</th></tr></thead><tbody>
+{% for v in versions %}<tr><td><strong>v{{ v.number }}</strong><div class="small muted">{{ v.label }}</div></td><td>{{ v.source }}</td><td>{{ v.status | status }}</td>
+<td class="small">{% for f in v.files or [] %}<div><span class="badge muted">{{ f.role }}</span> <span class="mono">{{ f.name }}</span> <span class="muted">{{ f.size | size }}</span><div class="mono muted">{{ f.sha256[:16] }}…</div></div>{% endfor %}</td>
+<td class="nowrap">{{ v.size_bytes | size }}</td><td class="small">{% for k, val in (v.metrics or {}).items() %}<div>{{ k }} : {{ val }}</div>{% endfor %}</td><td class="small nowrap">{{ v.created_at | dt }}</td>
+<td class="nowrap">{% if v.status in ('ready', 'evaluated') %}{{ action(here, 'publish', 'Publier', 'btn sm', 'Publier cette version (visible des applications autorisées) ?', {'version_id': v.id}) }}{% endif %}
+{% if v.status in ('published', 'evaluated') %}{{ action(here, 'ready', 'Dépublier', 'btn sm ghost', None, {'version_id': v.id}) }}{% endif %}
+{% if v.status not in ('archived', 'pending') %}{{ action(here, 'archive_version', 'Archiver', 'btn sm ghost', 'Archiver cette version ?', {'version_id': v.id}) }}{% endif %}</td></tr>
+{% else %}<tr><td colspan="8" class="empty">Aucune version : lancez un téléchargement.</td></tr>{% endfor %}</tbody></table></div>
+{% set usable = versions | selectattr('status', 'in', ['ready', 'evaluated', 'published']) | list %}
+{% if usable %}
+<div class="grid g2">
+<div class="card"><h2>Évaluer</h2><form method="post" class="form">{{ csrf() }}<input type="hidden" name="action" value="evaluate">
+  <label>Version<select name="version_id">{% for v in usable %}<option value="{{ v.id }}">v{{ v.number }}</option>{% endfor %}</select></label>
+  <label>Jeu de test (dataset préparé)<select name="dataset_version_id" required>{% for dv in dataset_versions %}<option value="{{ dv.id }}">{{ dsnames[dv.dataset_id].name if dv.dataset_id in dsnames else dv.dataset_id }} v{{ dv.number }}</option>{% endfor %}</select></label>
+  <label>Comparer à (modèle de base)<select name="baseline_version_id"><option value="">— aucun —</option>{% for bm, b in baselines %}<option value="{{ b.id }}">{{ bm.name }} v{{ b.number }}</option>{% endfor %}</select></label>
+  <button class="btn sm">Mettre en file</button></form></div>
+<div class="card"><h2>Exporter vers une application</h2><form method="post" class="form">{{ csrf() }}<input type="hidden" name="action" value="export">
+  <label>Version évaluée<select name="version_id">{% for v in versions if v.status in ('evaluated', 'published') %}<option value="{{ v.id }}">v{{ v.number }}</option>{% endfor %}</select></label>
+  <div class="grid g3"><label>Application<select name="app_code">{% for c in codes if not m.app_code or c == m.app_code %}<option>{{ c }}</option>{% endfor %}</select></label>
+  <label>Format<select name="format"><option value="safetensors">safetensors</option><option value="gguf">GGUF</option></select></label>
+  <label>Quantification GGUF<select name="quantization"><option value="">—</option><option>q8_0</option><option>f16</option><option>bf16</option><option>f32</option></select></label></div>
+  <p class="small muted">Le paquet est livré avec un manifeste (empreintes SHA-256) ; l'application confirme la réception par l'API.</p>
+  <button class="btn sm">Exporter</button></form></div>
+</div>{% endif %}
+<div class="grid g2">
+<div class="card table-wrap"><h2>Évaluations</h2><table class="table"><tbody>{% for e in evaluations %}<tr><td>{{ e.created_at | dt }}</td><td>{{ e.status | status }} {{ (e.verdict or 'none') | status }}</td><td class="small">{% for k, val in (e.metrics or {}).items() if k != 'tests' %}<div>{{ k }} : {{ val }}</div>{% endfor %}</td></tr>
+{% else %}<tr><td class="empty">Aucune évaluation.</td></tr>{% endfor %}</tbody></table></div>
+<div class="card table-wrap"><h2>Exports</h2><table class="table"><tbody>{% for x in exports %}<tr><td>{{ x.app_code }}</td><td>{{ x.format }} {{ x.quantization }}</td><td>{{ x.status | status }}</td><td class="small">{{ x.created_at | dt }}{% if x.error %}<div class="muted">{{ x.error[:200] }}</div>{% endif %}</td></tr>
+{% else %}<tr><td class="empty">Aucun export.</td></tr>{% endfor %}</tbody></table></div>
+</div>
+<div class="card table-wrap"><h2>Tâches</h2><table class="table"><tbody>{% for t in tasks %}<tr><td>{{ t.kind }}</td><td>{{ t.status | status }}</td><td>{{ (t.progress * 100) | num }} %</td><td class="small">{{ t.message }}{% if t.error %}<div class="muted">{{ t.error[:300] }}</div>{% endif %}</td><td class="small nowrap">{{ t.created_at | dt }}</td>
+<td>{% if t.status in ('queued', 'running', 'deferred') %}<form method="post" action="{{ url_for('dashboard.task_cancel', task_id=t.id) }}" class="inline">{{ csrf() }}<button class="btn sm ghost">Annuler</button></form>{% endif %}</td></tr>
+{% else %}<tr><td class="empty">Aucune tâche.</td></tr>{% endfor %}</tbody></table></div>
+{% endblock %}

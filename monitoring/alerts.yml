@@ -1,0 +1,55 @@
+# Règles Prometheus (doublent les alertes internes du worker ; ALERT_EMAIL_CHANNEL=alertmanager pour les confier
+# entièrement à Alertmanager). Seuils par défaut identiques aux paramètres du tableau de bord.
+groups:
+  - name: ygpu
+    rules:
+      - alert: YGPUDown
+        expr: up{job="ygpu"} == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations: {summary: "Y-GPU Server ne répond plus aux mesures"}
+      - alert: GPUSaturated
+        expr: ygpu_gpu_utilization_percent >= 95
+        for: 10m
+        labels: {severity: critical}
+        annotations: {summary: "GPU {{ $labels.gpu }} saturé ({{ $value }} %)"}
+      - alert: VRAMAlmostFull
+        expr: ygpu_gpu_memory_used_mb / ygpu_gpu_memory_total_mb * 100 >= 95
+        for: 5m
+        labels: {severity: critical}
+        annotations: {summary: "VRAM du GPU {{ $labels.gpu }} presque pleine"}
+      - alert: GPUTemperature
+        expr: ygpu_gpu_temperature_celsius >= 87
+        for: 5m
+        labels: {severity: critical}
+        annotations: {summary: "Température du GPU {{ $labels.gpu }} : {{ $value }} °C"}
+      - alert: InstanceDown
+        expr: ygpu_instance_up{desired="running"} == 0
+        for: 5m
+        labels: {severity: critical}
+        annotations: {summary: "Instance {{ $labels.instance }} arrêtée alors qu'elle doit tourner"}
+      - alert: QueueGrowing
+        expr: sum(ygpu_requests_in_flight{status="queued"}) >= 200
+        for: 5m
+        labels: {severity: warning}
+        annotations: {summary: "File d'inférence anormalement longue"}
+      - alert: TrainingStalled
+        expr: ygpu_training_stalled > 0
+        for: 5m
+        labels: {severity: critical}
+        annotations: {summary: "Entraînement sans progression"}
+      - alert: DiskLow
+        expr: ygpu_disk_free_mb < 20480
+        for: 10m
+        labels: {severity: warning}
+        annotations: {summary: "Espace disque faible ({{ $value }} Mo)"}
+      - alert: WorkerDown
+        expr: max(ygpu_worker_up{role="worker"}) < 1
+        for: 3m
+        labels: {severity: critical}
+        annotations: {summary: "Worker Y-GPU indisponible"}
+      - alert: BackupMissing
+        expr: time() - ygpu_backup_last_success_timestamp > 2 * 86400
+        for: 1h
+        labels: {severity: warning}
+        annotations: {summary: "Aucune sauvegarde réussie depuis plus de 48 h"}

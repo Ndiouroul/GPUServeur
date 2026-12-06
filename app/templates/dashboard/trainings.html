@@ -1,0 +1,35 @@
+{% extends "base.html" %}{% from "partials/macros.html" import csrf %}
+{% block title %}Training Studio{% endblock %}
+{% block content %}
+<div class="top"><div><h1>Training Studio</h1><p>Full Fine-Tuning, LoRA et QLoRA dans le conteneur Processing ; checkpoints, reprise, évaluation contre le modèle de base, puis export.</p></div></div>
+{% set ns = namespace(torch=false) %}{% for w in workers if w.alive and 'torch' in (w.capabilities or []) %}{% set ns.torch = true %}{% endfor %}
+{% if not ns.torch %}<div class="flash info">Aucun conteneur Processing (PyTorch) n'est actif : les entraînements restent en file jusqu'à son démarrage (<code>docker compose --profile training up -d processing</code>).</div>{% endif %}
+<form class="card row wrap" method="get"><label>Application<select name="app"><option value="">Toutes</option>{% for c in codes %}<option {{ 'selected' if request.args.get('app') == c }}>{{ c }}</option>{% endfor %}</select></label><button class="btn sm">Filtrer</button></form>
+<div class="card table-wrap"><table class="table"><thead><tr><th>Entraînement</th><th>Application</th><th>Méthode</th><th>Statut</th><th>Progression</th><th>Pas</th><th>Dernière perte</th><th>VRAM estimée</th><th>Créé</th></tr></thead><tbody>
+{% for j in rows %}<tr><td><a class="strong" href="{{ url_for('dashboard.training_job', job_id=j.id) }}">{{ j.number }}</a></td><td>{{ j.app_code }}</td><td>{{ METHODS.get(j.method, j.method) }}</td><td>{{ j.status | status }}{% if j.defer_reason %}<div class="small muted">{{ j.defer_reason }}</div>{% endif %}</td>
+<td><div class="bar"><i class="{{ (j.progress * 100) | pct }}"></i></div><span class="small">{{ (j.progress * 100) | num }} %</span></td><td>{{ j.step }} / {{ j.total_steps or '?' }}</td><td>{{ (j.last_metrics or {}).get('loss') | num(4) }}</td><td>{{ (j.estimate or {}).get('vram_mb') | mb }}</td><td class="small nowrap">{{ j.created_at | dt }}</td></tr>
+{% else %}<tr><td colspan="9" class="empty">Aucun entraînement.</td></tr>{% endfor %}</tbody></table></div>
+<div class="card"><h2>Nouvel entraînement</h2>
+{% if not bases or not dataset_versions %}<p class="muted">Il faut au moins un modèle téléchargé avec ses poids (safetensors) et un dataset préparé.</p>{% endif %}
+<form method="post" class="form">{{ csrf() }}
+  <div class="grid g3">
+    <label>Application<select name="app_code" required>{% for c in codes %}<option>{{ c }}</option>{% endfor %}</select></label>
+    <label>Modèle de base<select name="base_version_id" required>{% for m, v in bases %}<option value="{{ v.id }}">{{ m.name }} v{{ v.number }}{% if m.app_code %} ({{ m.app_code }}){% endif %}</option>{% endfor %}</select></label>
+    <label>Dataset (version préparée)<select name="dataset_version_id" required>{% for dv in dataset_versions %}<option value="{{ dv.id }}">{{ dsnames[dv.dataset_id].name if dv.dataset_id in dsnames else '' }} v{{ dv.number }} — {{ dsnames[dv.dataset_id].app_code if dv.dataset_id in dsnames else '' }}</option>{% endfor %}</select></label>
+  </div>
+  <fieldset><legend>Méthode</legend><div class="checks">{% for k, v in METHODS.items() %}<label class="check"><input type="radio" name="method" value="{{ k }}" {{ 'checked' if k == 'lora' }}>{{ v }}</label>{% endfor %}</div></fieldset>
+  <fieldset><legend>Hyperparamètres</legend><div class="grid g4">
+    <label>Learning rate<input name="learning_rate" value="{{ D.learning_rate }}"></label><label>Batch size<input type="number" name="batch_size" value="{{ D.batch_size }}" min="1"></label>
+    <label>Epochs<input name="epochs" value="{{ D.epochs }}"></label><label>Gradient accumulation<input type="number" name="gradient_accumulation" value="{{ D.gradient_accumulation }}" min="1"></label>
+    <label>Longueur de contexte<input type="number" name="context_length" value="{{ D.context_length }}" min="64"></label>
+    <label>Précision<select name="precision">{% for p in PRECISIONS %}<option {{ 'selected' if p == D.precision }}>{{ p }}</option>{% endfor %}</select></label>
+    <label>Optimiseur<select name="optimizer">{% for o in OPTIMIZERS %}<option {{ 'selected' if o == D.optimizer }}>{{ o }}</option>{% endfor %}</select></label>
+    <label>Périphérique<select name="device"><option value="auto">auto</option><option value="cuda">GPU (cuda)</option><option value="cpu">CPU</option></select></label>
+    <label>Checkpoint tous les (pas)<input type="number" name="checkpoint_steps" value="{{ D.checkpoint_steps }}" min="1"></label><label>Évaluation tous les (pas)<input type="number" name="eval_steps" value="{{ D.eval_steps }}" min="1"></label>
+    <label>Warmup ratio<input name="warmup_ratio" value="{{ D.warmup_ratio }}"></label><label>Weight decay<input name="weight_decay" value="{{ D.weight_decay }}"></label>
+    <label>LoRA r<input type="number" name="lora_r" value="{{ D.lora_r }}"></label><label>LoRA alpha<input type="number" name="lora_alpha" value="{{ D.lora_alpha }}"></label>
+    <label>LoRA dropout<input name="lora_dropout" value="{{ D.lora_dropout }}"></label><label>Graine<input type="number" name="seed" value="{{ D.seed }}"></label>
+  </div><label class="check mt"><input type="checkbox" name="gradient_checkpointing" value="1" checked>Gradient checkpointing<input type="hidden" name="gradient_checkpointing" value="0"></label></fieldset>
+  <p class="small muted">La mémoire nécessaire est estimée avant le lancement : si elle dépasse la mémoire disponible, l'entraînement est différé (priorité aux conversations puis aux validations) au lieu d'être lancé.</p>
+  <div><button class="btn">Créer l'entraînement</button></div></form></div>
+{% endblock %}

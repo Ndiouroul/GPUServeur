@@ -1,0 +1,61 @@
+{% macro badge(status) -%}
+  {%- set map = {
+    'active': ('green', 'Actif'), 'pending_activation': ('amber', 'À activer'), 'active_incomplete': ('amber', 'Profil incomplet'),
+    'suspended': ('red', 'Suspendu'), 'disabled': ('gray', 'Désactivé'), 'closed': ('dark', 'Clôturé'),
+    'pending_validation': ('amber', 'À valider'), 'revoked': ('gray', 'Révoqué'),
+    'draft': ('gray', 'Brouillon'), 'validated': ('green', 'Validée'), 'cancelled': ('gray', 'Annulé'),
+    'submitted': ('amber', 'Transmise'), 'pending_review': ('amber', 'En examen'), 'approved': ('', 'Validée'),
+    'rejected': ('red', 'Refusée'), 'preparing': ('', 'En préparation'), 'ready_for_dispatch': ('', 'Prête à expédier'),
+    'in_transit': ('', 'En transit'), 'received_at_point': ('', 'Reçue au point'), 'awaiting_payment': ('amber', 'À payer'),
+    'paid': ('green', 'Payé'), 'ready_for_pickup': ('green', 'À retirer'), 'collected': ('green', 'Retirée'),
+    'refunded': ('gray', 'Remboursé'), 'initiated': ('gray', 'Initié'), 'pending': ('amber', 'En attente'),
+    'under_review': ('amber', 'En vérification'), 'confirmed': ('green', 'Confirmé'), 'refused': ('red', 'Refusé'),
+    'completed': ('green', 'Effectuée'), 'unpaid': ('red', 'Impayée'), 'partial': ('amber', 'Partielle'),
+    'issued': ('', 'Émise'), 'open': ('amber', 'Ouverte'), 'discrepancy': ('red', 'Écart'),
+    'received': ('green', 'Reçu'), 'settled': ('green', 'Soldée'), 'late': ('red', 'En retard'), 'ok': ('green', 'À jour'),
+    'blocked': ('dark', 'Bloqué'), 'repaid': ('green', 'Remboursé'), 'accepted': ('green', 'Acceptée'),
+    'ended': ('gray', 'Terminé'), 'requested': ('amber', 'Demandé'), 'transferring': ('', 'Transfert en cours'),
+    'failed': ('red', 'Échoué'), 'paused': ('gray', 'En pause'), 'anomaly': ('red', 'Anomalie'),
+    'justified': ('green', 'Justifiée'), 'corrected': ('green', 'Corrigée'), 'posted': ('green', 'Comptabilisé')
+  } -%}
+  {%- set item = map.get(status, ('gray', status)) -%}
+  <span class="badge {{ item[0] }}">{{ item[1] }}</span>
+{%- endmacro %}
+
+{% macro empty(icon, text, action=None, label=None) %}
+  <div class="empty"><i class="fa-solid {{ icon }}"></i><p>{{ text }}</p>
+    {% if action %}<a class="btn btn-sm" href="{{ action }}">{{ label }}</a>{% endif %}
+  </div>
+{% endmacro %}
+
+{% macro csrf() %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endmacro %}
+
+{% macro idem() %}<input type="hidden" name="idempotency_key" data-idempotency>{% endmacro %}
+
+{% macro stat(label, value, icon='fa-chart-simple', hint='') %}
+  <div class="card stat"><div class="row between"><span class="muted small">{{ label }}</span><i class="fa-solid {{ icon }} muted"></i></div>
+    <strong style="font-size:1.45rem;display:block;margin-top:.3rem">{{ value }}</strong>{% if hint %}<span class="muted small">{{ hint }}</span>{% endif %}</div>
+{% endmacro %}
+
+{% macro item_lines(products, label='Produits', rows=4) %}
+  <div class="field"><label>{{ label }}</label>
+    <div class="stack" data-lines>
+      {% for i in range(rows) %}
+      <div class="row" style="gap:.5rem">
+        <select name="items_product" class="grow"><option value="">—</option>
+          {% for p in products %}<option value="{{ p.id }}">{{ p.name }} ({{ p.sku }})</option>{% endfor %}
+        </select>
+        <input name="items_quantity" inputmode="decimal" placeholder="Qté" style="max-width:110px">
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+{% endmacro %}
+
+{% macro page_head(title, subtitle='', back=None) %}
+  <div class="main-head">
+    <div>{% if back %}<a class="small muted" href="{{ back }}"><i class="fa-solid fa-arrow-left"></i> Retour</a>{% endif %}
+      <h1 style="margin:.2rem 0">{{ title }}</h1>{% if subtitle %}<p class="muted" style="margin:0">{{ subtitle }}</p>{% endif %}</div>
+    <div class="row">{{ caller() if caller }}</div>
+  </div>
+{% endmacro %}

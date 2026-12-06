@@ -1,0 +1,21 @@
+{% extends "base.html" %}{% from "partials/macros.html" import csrf, secret %}
+{% block title %}Applications{% endblock %}
+{% block content %}
+<div class="top"><div><h1>Applications</h1><p>Projets OpenCore autorisés à utiliser Y-GPU : clé technique propre, services, modèles et limites.</p></div></div>
+{% if created %}{{ secret(created.key, "Clé de " ~ created.app.code ~ " (YGPU_API_KEY)") }}{% endif %}
+<div class="card table-wrap"><table class="table"><thead><tr><th>Code</th><th>Nom</th><th>Statut</th><th>Services</th><th>Dernier appel</th><th>30 j : requêtes</th><th>Tokens</th><th>Facturé</th></tr></thead><tbody>
+{% for a in rows %}{% set u = usage.get(a.id, {}) %}<tr><td><a class="strong" href="{{ url_for('dashboard.application', app_id=a.id) }}">{{ a.code }}</a></td><td>{{ a.name }}</td><td>{{ a.status | status }}{% if a.last_contact_error %} <span class="badge warn" title="{{ a.last_contact_error }}">injoignable</span>{% endif %}</td>
+<td class="small">{{ a.services | join(', ') }}</td><td class="small">{{ a.last_seen_at | dt }}</td><td>{{ ((u.chat or 0) + (u.validations or 0)) | num }}</td><td>{{ (u.tokens or 0) | num }}</td><td>{{ (u.amount or 0) | fcfa }}</td></tr>
+{% else %}<tr><td colspan="8" class="empty">Aucune application.</td></tr>{% endfor %}</tbody></table></div>
+<div class="card"><h2>Enregistrer une application</h2>
+<form method="post" class="form">{{ csrf() }}
+  <div class="grid g3"><label>Code (minuscules)<input name="code" pattern="[a-z][a-z0-9_-]{1,31}" required></label><label>Nom<input name="name" required maxlength="120"></label>
+    <label>URL interne (appels serveur à serveur)<input name="internal_url" placeholder="http://y-food-api:5004"></label></div>
+  <div class="grid g2"><label>URL de rappel (validations asynchrones)<input name="callback_url" placeholder="http://…/api/v1/ygpu/callback"></label>
+    <label>Hôtes d'images autorisés (séparés par des virgules)<input name="media_hosts" placeholder="seaweedfs:8333"></label></div>
+  <label>Description<textarea name="description" maxlength="500"></textarea></label>
+  <fieldset><legend>Services autorisés</legend><div class="checks">{% for k, v in SERVICES.items() %}<label class="check"><input type="checkbox" name="services" value="{{ k }}" {{ 'checked' if k in DEFAULT_SERVICES }}>{{ v }}</label>{% endfor %}</div></fieldset>
+  <fieldset><legend>Limites</legend><div class="grid g4">{% for k, v in LIMITS.items() %}<label>{{ {'rpm': 'Requêtes / minute', 'daily_requests': 'Requêtes / jour', 'daily_tokens': 'Tokens / jour', 'max_concurrent': 'Requêtes simultanées'}[k] }}<input type="number" min="0" name="limit_{{ k }}" value="{{ v }}"></label>{% endfor %}</div></fieldset>
+  <div><button class="btn">Enregistrer et générer la clé</button></div>
+</form></div>
+{% endblock %}

@@ -1,0 +1,27 @@
+{% extends "base.html" %}{% from "partials/macros.html" import csrf %}
+{% block title %}Logs & History{% endblock %}
+{% block content %}
+<div class="top"><div><h1>Logs & History</h1><p>Événements, audit des actions d'administration, accès API, requêtes d'inférence, tâches et entraînements.</p></div></div>
+<div class="tabs">{% for k, l in (('events', 'Événements'), ('audit', 'Audit'), ('access', 'Accès API'), ('requests', 'Requêtes IA'), ('tasks', 'Tâches'), ('trainings', 'Entraînements')) %}<a href="?t={{ k }}" class="{{ 'on' if tab == k }}">{{ l }}</a>{% endfor %}</div>
+{% if tab in ('events', 'access', 'requests') %}<form class="card row wrap" method="get"><input type="hidden" name="t" value="{{ tab }}">
+{% if tab == 'events' %}<label>Niveau<select name="level"><option value="">Tous</option>{% for l in ('info', 'warning', 'error') %}<option {{ 'selected' if level == l }}>{{ l }}</option>{% endfor %}</select></label>
+<label>Source<select name="source"><option value="">Toutes</option>{% for s in sources %}<option {{ 'selected' if source == s }}>{{ s }}</option>{% endfor %}</select></label>
+{% elif tab == 'access' %}<label>Appelant<input name="source" value="{{ source or '' }}" placeholder="app:efood"></label><label class="check"><input type="checkbox" name="level" value="error" {{ 'checked' if level == 'error' }}>Erreurs seulement</label>
+{% else %}<label>Statut<select name="level"><option value="">Tous</option>{% for l in ('queued', 'running', 'completed', 'failed') %}<option {{ 'selected' if level == l }}>{{ l }}</option>{% endfor %}</select></label>{% endif %}
+<button class="btn sm">Filtrer</button></form>{% endif %}
+<div class="card table-wrap"><table class="table small">
+{% if tab == 'events' %}<thead><tr><th>Date</th><th>Niveau</th><th>Source</th><th>Message</th><th>Référence</th></tr></thead><tbody>
+{% for e in rows %}<tr><td class="nowrap">{{ e.at | dt('%d/%m %H:%M:%S') }}</td><td>{{ e.level | status }}</td><td>{{ e.source }}</td><td>{{ e.message }}{% if e.details %}<div class="muted mono">{{ e.details | tojson }}</div>{% endif %}</td><td class="mono">{{ e.ref_type }} {{ (e.ref_id or '')[:8] }}</td></tr>{% else %}<tr><td colspan="5" class="empty">Aucun événement.</td></tr>{% endfor %}
+{% elif tab == 'audit' %}<thead><tr><th>Date</th><th>Acteur</th><th>Action</th><th>Ressource</th><th>Détails</th></tr></thead><tbody>
+{% for a in rows %}<tr><td class="nowrap">{{ a.created_at | dt('%d/%m %H:%M:%S') }}</td><td>{{ a.actor }}</td><td>{{ a.action }}</td><td class="mono">{{ a.resource_type }} {{ (a.resource_id or '')[:8] }}</td><td class="mono muted">{{ a.details | tojson }}</td></tr>{% else %}<tr><td colspan="5" class="empty">Aucune action.</td></tr>{% endfor %}
+{% elif tab == 'access' %}<thead><tr><th>Date</th><th>Appelant</th><th>Requête</th><th>Statut</th><th>Durée</th><th>IP</th></tr></thead><tbody>
+{% for a in rows %}<tr><td class="nowrap">{{ a.at | dt('%d/%m %H:%M:%S') }}</td><td>{{ a.principal }}</td><td class="mono">{{ a.method }} {{ a.path }}</td><td><span class="badge {{ 'bad' if a.status >= 500 else 'warn' if a.status >= 400 else 'ok' }}">{{ a.status }}</span></td><td>{{ a.duration_ms }} ms</td><td class="mono">{{ a.ip }}</td></tr>{% else %}<tr><td colspan="6" class="empty">Aucun accès.</td></tr>{% endfor %}
+{% elif tab == 'requests' %}<thead><tr><th>Date</th><th>Application</th><th>Type</th><th>Référence</th><th>Statut</th><th>Moteur</th><th>Latence</th><th>Tokens</th><th>Montant</th><th>Rappel</th></tr></thead><tbody>
+{% for r in rows %}<tr><td class="nowrap">{{ r.created_at | dt('%d/%m %H:%M:%S') }}</td><td>{{ apps[r.app_id].code if r.app_id in apps else '—' }}</td><td>{{ r.kind }}</td><td class="mono">{{ r.external_id }}</td><td>{{ r.status | status }}{% if r.error %}<div class="muted">{{ r.error[:160] }}</div>{% endif %}</td><td>{{ r.engine or r.route }}</td><td>{{ r.latency_ms | num }} ms</td><td>{{ (r.tokens_in + r.tokens_out) | num }}</td><td>{{ r.amount | fcfa }}</td><td>{{ r.callback_status or '—' }}</td></tr>{% else %}<tr><td colspan="10" class="empty">Aucune requête.</td></tr>{% endfor %}
+{% elif tab == 'tasks' %}<thead><tr><th>Date</th><th>Tâche</th><th>Statut</th><th>Progression</th><th>Message</th><th>Worker</th><th></th></tr></thead><tbody>
+{% for t in rows %}<tr><td class="nowrap">{{ t.created_at | dt('%d/%m %H:%M:%S') }}</td><td>{{ LABELS.get(t.kind, t.kind) }}</td><td>{{ t.status | status }}</td><td>{{ (t.progress * 100) | num }} %</td><td>{{ t.message }}{% if t.error %}<div class="muted">{{ t.error[:300] }}</div>{% endif %}</td><td class="mono">{{ t.worker_id }}</td>
+<td>{% if t.status in ('queued', 'running', 'deferred') %}<form method="post" action="{{ url_for('dashboard.task_cancel', task_id=t.id) }}" class="inline" data-confirm="Annuler cette tâche ?">{{ csrf() }}<button class="btn sm ghost">Annuler</button></form>{% endif %}</td></tr>{% else %}<tr><td colspan="7" class="empty">Aucune tâche.</td></tr>{% endfor %}
+{% else %}<thead><tr><th>Date</th><th>Entraînement</th><th>Application</th><th>Méthode</th><th>Statut</th><th>Fin</th></tr></thead><tbody>
+{% for j in rows %}<tr><td class="nowrap">{{ j.created_at | dt('%d/%m %H:%M') }}</td><td><a href="{{ url_for('dashboard.training_job', job_id=j.id) }}">{{ j.number }}</a></td><td>{{ j.app_code }}</td><td>{{ j.method }}</td><td>{{ j.status | status }}</td><td>{{ j.finished_at | dt('%d/%m %H:%M') }}</td></tr>{% else %}<tr><td colspan="6" class="empty">Aucun entraînement.</td></tr>{% endfor %}
+{% endif %}</tbody></table></div>
+{% endblock %}

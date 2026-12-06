@@ -105,7 +105,17 @@ def op_status(params, actor):
     return {"position": cur.position if cur else 0, "events": totals()}
 
 
-OPS = {"dashboard": op_dashboard, "report": op_report, "journal": op_journal, "chart": op_chart,
+def op_backups(params, actor):
+    from . import backup
+    if params.get("verify"):
+        try:
+            return {"name": params["verify"], "verified": backup.verify(str(params["verify"]))}
+        except (OSError, ValueError):
+            raise DomainError("Sauvegarde comptable introuvable.")
+    return {"backups": backup.listing(), "enabled": bool(backup._dir())}
+
+
+OPS = {"backups": op_backups, "dashboard": op_dashboard, "report": op_report, "journal": op_journal, "chart": op_chart,
        "anomalies": op_anomalies, "resolve": op_resolve, "closures": op_closures, "close": op_close,
        "declare": op_declare, "integrity": op_integrity, "reverse": op_reverse, "manual": op_manual,
        "status": op_status}

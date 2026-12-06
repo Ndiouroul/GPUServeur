@@ -1,0 +1,15 @@
+{% extends "auth/_layout.html" %}
+{% block title %}Connexion{% endblock %}
+{% block card %}
+<h1>Connexion</h1>
+<p class="muted">Email ou pseudonyme et mot de passe.</p>
+<form class="form" method="post">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="next" value="{{ next }}">
+  <div class="field"><label for="identifier">Email ou pseudo</label><input id="identifier" name="identifier" autocomplete="username" required autofocus></div>
+  <div class="field"><label for="password">Mot de passe</label><input id="password" type="password" name="password" autocomplete="current-password" required></div>
+  <div class="row between small"><span></span><a href="{{ url_for('auth.forgot') }}">Mot de passe oublié ?</a></div>
+  <button class="btn btn-lg btn-block" type="submit">Se connecter</button>
+</form>
+<p class="center muted small" style="margin-top:1.4rem">Pas de compte ? Rapprochez-vous de l'agent de terrain ou du point de distribution de votre quartier : il crée votre compte et vous recevez un lien d'activation par email.</p>
+{% endblock %}

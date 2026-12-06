@@ -45,7 +45,8 @@ EXPENSE_CATEGORIES = {"energy": "6061", "hosting": "613", "other": "62"}
 
 LABELS = {
     "usage.invoiced": "Relevé d'usage IA", "usage.credit_note": "Avoir sur usage IA",
-    "contribution.accrued": "Rémunération GPU due", "project.payment.received": "Règlement reçu d'un projet",
+    "contribution.accrued": "Rémunération GPU due",
+    "contribution.cancelled": "Rémunération GPU annulée (refus du projet)", "project.payment.received": "Règlement reçu d'un projet",
     "contribution.payout.sent": "Reversement de rémunérations GPU", "expense.recorded": "Charge d'infrastructure",
     "supplier.paid": "Règlement fournisseur", "asset.acquired": "Acquisition de matériel",
     "asset.depreciated": "Amortissement du matériel", "capital.contributed": "Apport en capital",
@@ -79,6 +80,8 @@ def rules(event_type, p):
         return pair("7097", "411", amount)
     if event_type == "contribution.accrued":
         return pair("611", "4012", amount)
+    if event_type == "contribution.cancelled":
+        return pair("4012", "611", amount)
     if event_type == "project.payment.received":
         return pair(SOURCES.get(p.get("method")), "411", amount)
     if event_type == "contribution.payout.sent":

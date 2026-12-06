@@ -1,0 +1,28 @@
+{% extends "base.html" %}{% from "partials/macros.html" import csrf, app_checks %}
+{% block title %}Inference Manager{% endblock %}
+{% block content %}
+<div class="top"><div><h1>Inference Manager</h1><p>Instances RustingStrata : modèle chargé, application(s) servie(s), paramètres, consommation, état.</p></div></div>
+<div class="grid g4">
+  <div class="stat info"><b>{{ ov.vram_available_mb | mb }}</b><span>VRAM disponible (après réservations)</span></div>
+  <div class="stat"><b>{{ status.queued_validations }}</b><span>validations en file</span></div>
+  <div class="stat"><b>{{ status.running }}</b><span>requêtes en cours</span></div>
+  <div class="stat {{ 'bad' if status.last_24h.failed else 'ok' }}"><b>{{ status.last_24h.completed }} / {{ status.last_24h.failed }}</b><span>24 h : réussies / échouées</span></div>
+</div>
+<div class="card table-wrap mt"><table class="table"><thead><tr><th>Instance</th><th>Type</th><th>Moteur</th><th>Applications</th><th>État</th><th>VRAM</th><th>24 h</th><th>Latence moy.</th><th>Redémarrages</th></tr></thead><tbody>
+{% for i in rows %}{% set s = stats[i.id] %}<tr><td><a class="strong" href="{{ url_for('dashboard.instance', instance_id=i.id) }}">{{ i.name }}</a>{% if i.endpoint %}<div class="small muted mono">{{ i.endpoint }}</div>{% endif %}</td><td>{{ KINDS.get(i.kind, i.kind) }}</td><td>{{ i.engine }}</td>
+<td class="small">{{ (i.app_codes | join(', ')) or 'partagée' }}</td><td>{{ i.status | status }}{% if i.desired_state != ('running' if i.status in ('running', 'starting') else 'stopped') %} <span class="small muted">→ {{ i.desired_state }}</span>{% endif %}</td>
+<td>{{ i.vram_mb | mb }}</td><td>{{ s.completed }} ok / {{ s.failed }} échecs</td><td>{{ s.avg_ms | num }} ms</td><td>{{ i.restarts }}</td></tr>
+{% else %}<tr><td colspan="9" class="empty">Aucune instance.</td></tr>{% endfor %}</tbody></table></div>
+<div class="card"><h2>Nouvelle instance</h2>
+{% if not versions %}<p class="muted">Aucune version de modèle au format GGUF n'est prête : téléchargez un fichier GGUF depuis la Model Library (le moteur local de repli reste utilisable pour les tests).</p>{% endif %}
+<form method="post" class="form">{{ csrf() }}
+<div class="grid g4"><label>Nom<input name="name" required maxlength="80" pattern="[A-Za-z0-9 ._-]+"></label>
+<label>Type<select name="kind">{% for k, v in KINDS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
+<label>Moteur<select name="engine">{% for k, v in ENGINES.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
+<label>Modèle (GGUF)<select name="model_version_id"><option value="">— aucun (moteur local) —</option>{% for m, v in versions %}<option value="{{ v.id }}">{{ m.name }} v{{ v.number }}{% if m.app_code %} ({{ m.app_code }}){% endif %}</option>{% endfor %}</select></label></div>
+<fieldset><legend>Paramètres</legend><div class="grid g4">{% for k, (lo, hi, d) in PARAMS.items() %}<label>{{ {'ctx': 'Contexte (tokens)', 'gpu_layers': 'Couches sur GPU', 'parallel': 'Requêtes parallèles', 'threads': 'Threads CPU', 'max_tokens': 'Tokens max. par réponse'}[k] }}<input type="number" name="{{ k }}" value="{{ d }}" min="{{ lo }}" max="{{ hi }}"></label>{% endfor %}
+<label>Température<input name="temperature" value="0.4"></label></div></fieldset>
+<fieldset><legend>Applications servies (aucune cochée : instance partagée)</legend>{{ app_checks(codes, []) }}</fieldset>
+<p class="small muted">La mémoire nécessaire (poids + cache KV) est estimée : le démarrage est refusé s'il dépasse la VRAM disponible.</p>
+<div><button class="btn">Créer</button></div></form></div>
+{% endblock %}

@@ -20,3 +20,9 @@ node_modules/.cache/
 
 # Model files
 *.gguf
+
+# Secrets générés localement
+monitoring/prometheus.token
+seaweedfs-s3.local.json
+inference/bin/*
+!inference/bin/.gitkeep

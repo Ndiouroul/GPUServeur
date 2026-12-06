@@ -1,0 +1,29 @@
+# Surcharge GPU NVIDIA (nécessite nvidia-container-toolkit) :
+#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml --profile inference --profile training up -d
+services:
+  inference:
+    deploy:
+      resources:
+        reservations:
+          devices: [{driver: nvidia, count: all, capabilities: [gpu]}]
+  processing:
+    deploy:
+      resources:
+        reservations:
+          devices: [{driver: nvidia, count: all, capabilities: [gpu]}]
+  worker:
+    # nvidia-smi pour les mesures GPU du worker (lecture seule).
+    deploy:
+      resources:
+        reservations:
+          devices: [{driver: nvidia, count: all, capabilities: [utility]}]
+  dcgm-exporter:
+    profiles: ["monitoring"]
+    image: nvcr.io/nvidia/k8s/dcgm-exporter:3.3.8-3.6.0-ubuntu22.04
+    cap_add: ["SYS_ADMIN"]
+    networks: [backend]
+    restart: unless-stopped
+    deploy:
+      resources:
+        reservations:
+          devices: [{driver: nvidia, count: all, capabilities: [gpu]}]

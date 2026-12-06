@@ -1,0 +1,28 @@
+{% extends "base.html" %}{% from "partials/macros.html" import csrf, secret %}
+{% block title %}Compte{% endblock %}
+{% block content %}
+<div class="top"><div><h1>Compte et jetons d'API</h1><p>Compte unique « {{ g.admin.username }} » — aucune inscription n'est possible.</p></div></div>
+{% if created %}{{ secret(created, "Jeton d'API") }}{% endif %}
+<div class="grid g2">
+  <div class="card"><h2>Mot de passe</h2>
+    <form method="post" class="form">{{ csrf() }}<input type="hidden" name="action" value="password">
+      <label>Mot de passe actuel<input type="password" name="current" autocomplete="current-password" required></label>
+      <label>Nouveau mot de passe (12 caractères minimum)<input type="password" name="new_password" minlength="12" autocomplete="new-password" required></label>
+      <label>Confirmation<input type="password" name="confirm" minlength="12" autocomplete="new-password" required></label>
+      <button class="btn">Modifier</button></form>
+    <p class="small muted">Dernière connexion : {{ g.admin.last_login_at | dt }} depuis {{ g.admin.last_login_ip or '—' }}.</p>
+  </div>
+  <div class="card"><h2>Nouveau jeton administrateur</h2>
+    <p class="small muted">Pour automatiser l'administration par l'API (préfixe <code>ygadm_</code>). Un jeton a une durée de vie limitée et peut être révoqué.</p>
+    <form method="post" class="form">{{ csrf() }}<input type="hidden" name="action" value="token">
+      <label>Nom<input name="name" required maxlength="80"></label>
+      <label>Validité (jours)<input type="number" name="days" value="90" min="1" max="365"></label>
+      <button class="btn">Créer</button></form>
+  </div>
+</div>
+<div class="card table-wrap"><h2>Jetons</h2><table class="table"><thead><tr><th>Nom</th><th>Préfixe</th><th>Expire</th><th>Dernier usage</th><th>Statut</th><th></th></tr></thead><tbody>
+{% for t in tokens %}<tr><td>{{ t.name }}</td><td class="mono">{{ t.prefix }}…</td><td>{{ t.expires_at | dt }}</td><td>{{ t.last_used_at | dt }}</td>
+<td>{{ ('revoked' if t.revoked_at else 'active') | status }}</td>
+<td>{% if not t.revoked_at %}<form method="post" class="inline" data-confirm="Révoquer ce jeton ?">{{ csrf() }}<input type="hidden" name="action" value="revoke"><input type="hidden" name="token_id" value="{{ t.id }}"><button class="btn sm danger">Révoquer</button></form>{% endif %}</td></tr>
+{% else %}<tr><td colspan="6" class="empty">Aucun jeton.</td></tr>{% endfor %}</tbody></table></div>
+{% endblock %}

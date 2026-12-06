@@ -1,10 +1,5 @@
-{% extends "base.html" %}
-{% block title %}Erreur {{ code }}{% endblock %}
-{% block content %}
-<div class="narrow" style="padding:5rem 0;text-align:center">
-  <div style="font-size:4rem;font-weight:800;color:var(--blue-600);line-height:1">{{ code }}</div>
-  <h1 style="margin-top:.6rem">{{ message }}</h1>
-  <p class="muted">Si le problème persiste, contactez le support GPUServeur.</p>
-  <a class="btn" href="{{ url_for('public.home') }}">Retour à l'accueil</a>
-</div>
-{% endblock %}
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Erreur {{ code }} — Y-GPU Server</title><link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}"></head>
+<body class="login"><div class="card"><div class="brand"><img src="{{ url_for('static', filename='img/logo-y.svg') }}" alt=""><div>Erreur {{ code }}<small>Y-GPU Server</small></div></div>
+<p>{{ message }}</p><p><a class="btn" href="{{ url_for('dashboard.home') }}">Retour au tableau de bord</a></p></div></body></html>

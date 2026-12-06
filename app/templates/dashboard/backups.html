@@ -1,0 +1,20 @@
+{% extends "base.html" %}{% from "partials/macros.html" import csrf %}
+{% block title %}Sauvegardes{% endblock %}
+{% block content %}
+<div class="top"><div><h1>Sauvegardes</h1><p>Chaque jour à partir de {{ cfg.hour }} h UTC : base principale, base comptable et paramètres — compressés, horodatés, empreinte SHA-256, vérifiés, conservés {{ cfg.retention_days }} jours.</p></div>
+<form method="post" data-confirm="Lancer une sauvegarde maintenant ?">{{ csrf() }}<input type="hidden" name="action" value="run"><button class="btn">Sauvegarder maintenant</button></form></div>
+<div class="card table-wrap"><table class="table"><thead><tr><th>Date</th><th>Contenu</th><th>Statut</th><th>Taille</th><th>Empreinte</th><th>Vérifiée</th><th>Copie indépendante</th><th></th></tr></thead><tbody>
+{% for b in rows %}<tr><td class="small nowrap">{{ b.created_at | dt }}</td><td>{{ b.kind }}</td><td>{{ b.status | status }}{% if b.deleted_at %} <span class="badge muted">purgée</span>{% endif %}{% if b.error %}<div class="small muted">{{ b.error[:300] }}</div>{% endif %}</td>
+<td>{{ b.size_bytes | size }}</td><td class="mono small">{{ (b.sha256 or '')[:16] }}{% if b.sha256 %}…{% endif %}</td><td>{% if b.verified %}<span class="badge ok">{{ b.verified_at | dt('%d/%m %H:%M') }}</span>{% elif b.status == 'completed' %}<span class="badge warn">non</span>{% else %}—{% endif %}</td>
+<td class="small mono">{{ b.replica_key or '—' }}</td>
+<td class="nowrap">{% if b.status == 'completed' and not b.deleted_at %}<form method="post" class="inline">{{ csrf() }}<input type="hidden" name="action" value="verify"><input type="hidden" name="backup_id" value="{{ b.id }}"><button class="btn sm ghost">Vérifier</button></form>
+<details class="small"><summary>Restaurer</summary><pre>{{ restore(b) }}</pre></details>{% endif %}</td></tr>
+{% else %}<tr><td colspan="8" class="empty">Aucune sauvegarde.</td></tr>{% endfor %}</tbody></table></div>
+<div class="card table-wrap"><h2>Base comptable</h2><p class="small muted">Sauvegardée chaque jour par le service comptable lui-même (réseau isolé), dans son volume dédié <code>accounting_backups</code>.</p>
+{% if acc.error %}<div class="flash error">{{ acc.error }}</div>{% elif not acc.enabled %}<p class="muted">Non activée dans cet environnement (développement : base comptable locale).</p>{% endif %}
+<table class="table small"><tbody>{% for b in acc.backups %}<tr><td class="mono">{{ b.name }}</td><td>{{ b.size | size }}</td><td class="mono">{{ b.sha256[:16] }}…</td><td>{{ b.created_at | dt }}</td>
+<td><form method="post" class="inline">{{ csrf() }}<input type="hidden" name="action" value="verify_accounting"><input type="hidden" name="name" value="{{ b.name }}"><button class="btn sm ghost">Vérifier</button></form></td></tr>
+{% else %}{% if acc.enabled %}<tr><td class="empty">Première sauvegarde à {{ cfg.hour }} h UTC.</td></tr>{% endif %}{% endfor %}</tbody></table>
+<details class="small"><summary>Restaurer</summary><pre>docker compose exec accounting-worker sh -c 'gunzip -c /app/acc-backups/&lt;archive&gt;.sql.gz' | psql "$TARGET_DSN"</pre></details></div>
+<div class="card small"><h3>Restauration</h3><p>La restauration n'est jamais lancée automatiquement sur la base en service : récupérez l'archive (empreinte vérifiée) avec la commande indiquée, puis rechargez-la dans une base cible (<code>TARGET_DSN</code>) après arrêt des services. Les modèles et datasets sont stockés dans SeaweedFS (volume persistant) ; la copie indépendante est activée par <code>BACKUP_S3_*</code>.</p></div>
+{% endblock %}

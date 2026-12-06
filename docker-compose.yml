@@ -1,146 +1,334 @@
-# =============================================================================
-#  gpuserv — docker-compose de reconstruction
+name: ygpu
+# Y-GPU Server (app/). L'ancienne pile (projet compose « gpuserv ») est conservée dans docker-compose.legacy.yml ;
+# ce projet porte un autre nom et ne touche jamais ses conteneurs. Arrêter l'ancien conteneur gpuserv-flask-1
+# (même port 5000) avant de démarrer celle-ci.
 #
-#  ⚠️  Fichier déduit de l'arborescence du projet, pas la configuration
-#       d'origine. Les noms de modules, collections et buckets restent à
-#       confirmer avec les vraies sources.
+#   docker compose up -d --build                         # base : web, worker, comptabilité, bases, Redis
+#   docker compose --profile training up -d processing   # entraînements (CPU ; GPU avec docker-compose.gpu.yml)
+#   docker compose --profile inference up -d inference   # superviseur RustingStrata (RUSTINGSTRATA_DIR)
+#   docker compose --profile monitoring up -d            # Prometheus, Alertmanager, Grafana
+#   docker compose --profile s3 up -d                    # SeaweedFS (YGPU_STORAGE_BACKEND=s3)
+#   Avec GPU NVIDIA : docker compose -f docker-compose.yml -f docker-compose.gpu.yml --profile … up -d
 #
-#  Services : PostgreSQL, ArangoDB, SeaweedFS (S3)
-#  Démarrage :
-#      cp .env.example .env
-#      docker compose up -d --build
-# =============================================================================
-name: gpuserv
-
-x-app-build: &app-build
-  context: .
-  dockerfile: dockerfiles/Dockerfile
+# Réseau « opencore-ygpu » : les applications OpenCore s'y raccordent (réseau externe) pour joindre
+# http://ygpu:8000/api/v1 ; Y-GPU les rappelle (validations, crédits Workshop) par ce même réseau.
 
 x-app-env: &app-env
-  PROJECT_NAME: gpuserv
-  POSTGRES_DSN: ${POSTGRES_DSN:-postgresql+psycopg://cons:cons@postgres:5432/gpuserv}
-  POSTGRES_ECHO: ${POSTGRES_ECHO:-false}
-  ARANGO_URL: ${ARANGO_URL:-http://arango:8529}
-  ARANGO_USER: ${ARANGO_USER:-root}
-  ARANGO_PASSWORD: ${ARANGO_PASSWORD:-cons}
-  ARANGO_DB: ${ARANGO_DB:-gpuserv}
-  SEAWEED_ENDPOINT: ${SEAWEED_ENDPOINT:-http://seaweedfs:8333}
-  SEAWEED_ACCESS_KEY: ${SEAWEED_ACCESS_KEY:-cons}
-  SEAWEED_SECRET_KEY: ${SEAWEED_SECRET_KEY:-cons-secret}
-  SEAWEED_REGION: ${SEAWEED_REGION:-us-east-1}
-  SEAWEED_BUCKETS: ${SEAWEED_BUCKETS:-gpuserv-models,gpuserv-datasets}
-  SECRET_KEY: ${SECRET_KEY:-dev-only-change-me}
-  BOOTSTRAP_STRICT: ${BOOTSTRAP_STRICT:-false}
+  APP_ENV: ${APP_ENV:-development}
+  FLASK_SECRET_KEY: ${YGPU_SECRET_KEY:?YGPU_SECRET_KEY doit etre defini dans .env}
+  SECRETS_KEY: ${YGPU_SECRETS_KEY:?YGPU_SECRETS_KEY doit etre defini dans .env}
+  POSTGRES_DSN: postgresql+psycopg://${YGPU_POSTGRES_USER:-ygpu}:${YGPU_POSTGRES_PASSWORD:?YGPU_POSTGRES_PASSWORD doit etre defini dans .env}@postgres:5432/${YGPU_POSTGRES_DB:-ygpu}
+  ACCOUNTING_URL: http://accounting:8000
+  ACCOUNTING_API_TOKEN: ${YGPU_ACCOUNTING_API_TOKEN:?YGPU_ACCOUNTING_API_TOKEN doit etre defini dans .env}
+  YGPU_SERVICE_TOKEN: ${YGPU_SERVICE_TOKEN:?YGPU_SERVICE_TOKEN doit etre defini dans .env}
+  REDIS_URL: redis://redis:6379/0
+  STORAGE_PATH: /app/storage
+  STORAGE_BACKEND: ${YGPU_STORAGE_BACKEND:-local}
+  SEAWEED_ENDPOINT: ${YGPU_SEAWEED_ENDPOINT:-http://seaweedfs:8333}
+  SEAWEED_BUCKET: ${YGPU_SEAWEED_BUCKET:-ygpu-files}
+  SEAWEED_ACCESS_KEY: ${YGPU_SEAWEED_ACCESS_KEY:-}
+  SEAWEED_SECRET_KEY: ${YGPU_SEAWEED_SECRET_KEY:-}
+  # Compte unique « dash » : ADMIN_PASSWORD_HASH (flask ygpu hash-password) de préférence au mot de passe clair.
+  ADMIN_USERNAME: ${YGPU_ADMIN_USERNAME:-dash}
+  ADMIN_PASSWORD_HASH: ${YGPU_ADMIN_PASSWORD_HASH:-}
+  ADMIN_PASSWORD: ${YGPU_ADMIN_PASSWORD:-}
+  ADMIN_EMAIL: ${YGPU_ADMIN_EMAIL:-}
+  ALERT_EMAIL_TO: ${YGPU_ALERT_EMAIL_TO:-}
+  ALERT_EMAIL_CHANNEL: ${YGPU_ALERT_EMAIL_CHANNEL:-app}
+  SMTP_HOST: ${YGPU_SMTP_HOST:-}
+  SMTP_PORT: ${YGPU_SMTP_PORT:-587}
+  SMTP_USERNAME: ${YGPU_SMTP_USERNAME:-}
+  SMTP_PASSWORD: ${YGPU_SMTP_PASSWORD:-}
+  ALERT_EMAIL_FROM: ${YGPU_ALERT_EMAIL_FROM:-}
+  HF_TOKEN: ${YGPU_HF_TOKEN:-}
+  INFERENCE_HOST: inference
+  INFERENCE_PORT_RANGE: ${YGPU_INFERENCE_PORT_RANGE:-18100-18199}
+  GPU_MEMORY_LIMIT: ${YGPU_GPU_MEMORY_LIMIT:-0}
+  DCGM_EXPORTER_URL: ${YGPU_DCGM_EXPORTER_URL:-}
+  GGUF_CONVERT_CMD: ${YGPU_GGUF_CONVERT_CMD:-}
+  BACKUP_S3_ENDPOINT: ${YGPU_BACKUP_S3_ENDPOINT:-}
+  BACKUP_S3_BUCKET: ${YGPU_BACKUP_S3_BUCKET:-}
+  BACKUP_S3_ACCESS_KEY: ${YGPU_BACKUP_S3_ACCESS_KEY:-}
+  BACKUP_S3_SECRET_KEY: ${YGPU_BACKUP_S3_SECRET_KEY:-}
+  # Applications OpenCore (facultatif) : <CODE>_URL, _API_KEY (clé reprise telle quelle, hachée),
+  # _CALLBACK_SECRET (chiffré) et _SERVICE_TOKEN (jeton sortant). Sinon, tout se règle depuis le tableau de bord.
+  ETUNE_URL: ${ETUNE_URL:-}
+  ETUNE_API_KEY: ${ETUNE_API_KEY:-}
+  ETUNE_CALLBACK_SECRET: ${ETUNE_CALLBACK_SECRET:-}
+  ETUNE_SERVICE_TOKEN: ${ETUNE_SERVICE_TOKEN:-}
+  EFOOD_URL: ${EFOOD_URL:-}
+  EFOOD_API_KEY: ${EFOOD_API_KEY:-}
+  EFOOD_CALLBACK_SECRET: ${EFOOD_CALLBACK_SECRET:-}
+  EFOOD_SERVICE_TOKEN: ${EFOOD_SERVICE_TOKEN:-}
+  ETRANSIT_URL: ${ETRANSIT_URL:-}
+  ETRANSIT_API_KEY: ${ETRANSIT_API_KEY:-}
+  ETRANSIT_CALLBACK_SECRET: ${ETRANSIT_CALLBACK_SECRET:-}
+  ETRANSIT_SERVICE_TOKEN: ${ETRANSIT_SERVICE_TOKEN:-}
+  ESHOPS_URL: ${ESHOPS_URL:-}
+  ESHOPS_API_KEY: ${ESHOPS_API_KEY:-}
+  ESHOPS_CALLBACK_SECRET: ${ESHOPS_CALLBACK_SECRET:-}
+  ESHOPS_SERVICE_TOKEN: ${ESHOPS_SERVICE_TOKEN:-}
+  DARAJI_URL: ${DARAJI_URL:-}
+  DARAJI_API_KEY: ${DARAJI_API_KEY:-}
+  DARAJI_CALLBACK_SECRET: ${DARAJI_CALLBACK_SECRET:-}
+  DARAJI_SERVICE_TOKEN: ${DARAJI_SERVICE_TOKEN:-}
+  EMOTORS_URL: ${EMOTORS_URL:-}
+  EMOTORS_API_KEY: ${EMOTORS_API_KEY:-}
+  EMOTORS_CALLBACK_SECRET: ${EMOTORS_CALLBACK_SECRET:-}
+  EMOTORS_SERVICE_TOKEN: ${EMOTORS_SERVICE_TOKEN:-}
+  TRUSTED_PROXY_COUNT: ${TRUSTED_PROXY_COUNT:-0}
+  FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1}
+  SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
+  APP_TIMEZONE: ${APP_TIMEZONE:-Africa/Dakar}
+  AUTO_MIGRATE: "false"
+
+# Service comptable : sa propre base, et l'outbox opérationnelle en lecture seule.
+x-acc-env: &acc-env
+  APP_ENV: ${APP_ENV:-development}
+  ACCOUNTING_DATABASE_URL: postgresql+psycopg://${YGPU_ACC_POSTGRES_USER:-ygpu_acc}:${YGPU_ACC_POSTGRES_PASSWORD:?YGPU_ACC_POSTGRES_PASSWORD doit etre defini dans .env}@accounting-db:5432/${YGPU_ACC_POSTGRES_DB:-ygpu_acc}
+  ACCOUNTING_API_TOKEN: ${YGPU_ACCOUNTING_API_TOKEN:?YGPU_ACCOUNTING_API_TOKEN doit etre defini dans .env}
+  ACCOUNTING_SIGNING_KEY: ${YGPU_ACCOUNTING_SIGNING_KEY:?YGPU_ACCOUNTING_SIGNING_KEY doit etre defini dans .env}
+  OPERATIONS_READ_DSN: postgresql+psycopg://ygpu_outbox_reader:${YGPU_OUTBOX_READER_PASSWORD:?YGPU_OUTBOX_READER_PASSWORD doit etre defini dans .env}@postgres:5432/${YGPU_POSTGRES_DB:-ygpu}
+  APP_TIMEZONE: ${APP_TIMEZONE:-Africa/Dakar}
+
+x-hardening: &hardening
+  read_only: true
+  tmpfs: ["/tmp"]
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: ["ALL"]
+  restart: unless-stopped
 
 services:
   postgres:
     image: postgres:16-alpine
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:-gpuserv}
-      POSTGRES_USER: ${POSTGRES_USER:-cons}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cons}
-    ports:
-      - "${POSTGRES_PORT:-5437}:5432"
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
+      POSTGRES_DB: ${YGPU_POSTGRES_DB:-ygpu}
+      POSTGRES_USER: ${YGPU_POSTGRES_USER:-ygpu}
+      POSTGRES_PASSWORD: ${YGPU_POSTGRES_PASSWORD:?YGPU_POSTGRES_PASSWORD doit etre defini dans .env}
+    volumes: [postgres_data:/var/lib/postgresql/data]
+    networks: [backend]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       timeout: 5s
       retries: 20
-      start_period: 5s
 
-  arango:
-    image: arangodb:3.12
+  accounting-db:
+    image: postgres:16-alpine
     environment:
-      ARANGO_ROOT_PASSWORD: ${ARANGO_PASSWORD:-cons}
-    ports:
-      - "${ARANGO_PORT:-8534}:8529"
-    volumes:
-      - arango_data:/var/lib/arangodb3
+      POSTGRES_DB: ${YGPU_ACC_POSTGRES_DB:-ygpu_acc}
+      POSTGRES_USER: ${YGPU_ACC_POSTGRES_USER:-ygpu_acc}
+      POSTGRES_PASSWORD: ${YGPU_ACC_POSTGRES_PASSWORD:?YGPU_ACC_POSTGRES_PASSWORD doit etre defini dans .env}
+    volumes: [accounting_data:/var/lib/postgresql/data]
+    networks: [accounting]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
     healthcheck:
-      test:
-        - CMD-SHELL
-        - >-
-          arangosh --server.endpoint tcp://127.0.0.1:8529
-          --server.username root
-          --server.password "$${ARANGO_ROOT_PASSWORD}"
-          --javascript.execute-string "db._version()" >/dev/null 2>&1
-      interval: 10s
-      timeout: 10s
-      retries: 20
-      start_period: 20s
-
-  seaweedfs:
-    image: chrislusf/seaweedfs:latest
-    command:
-      - server
-      - -s3
-      - -s3.port=8333
-      - -s3.config=/etc/seaweedfs/s3.json
-      - -dir=/data
-      - -master.volumeSizeLimitMB=1024
-    ports:
-      - "${SEAWEED_S3_PORT:-8338}:8333"
-      - "${SEAWEED_MASTER_PORT:-9338}:9333"
-      - "${SEAWEED_FILER_PORT:-8893}:8888"
-    volumes:
-      - seaweed_data:/data
-      - ./seaweedfs-s3.json:/etc/seaweedfs/s3.json:ro
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9333/cluster/status >/dev/null 2>&1"]
-      interval: 10s
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
       timeout: 5s
       retries: 20
-      start_period: 15s
 
-  flask:
-    build: *app-build
-    image: gpuserv/app:dev
-    environment: *app-env
-    ports:
-      - "${APP_PORT:-5000}:8000"
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    user: redis
+    networks: [backend]
+    <<: *hardening
+
+  # Stockage objet des modèles et datasets (YGPU_STORAGE_BACKEND=s3) : docker compose --profile s3 up -d
+  seaweedfs:
+    profiles: ["s3"]
+    image: chrislusf/seaweedfs:3.80
+    command: ["server", "-s3", "-s3.port=8333", "-s3.config=/etc/seaweedfs/s3.json", "-dir=/data",
+              "-master.volumeSizeLimitMB=4096"]
     volumes:
-      - ./storage:/app/storage
-      - ./model:/app/model
-    depends_on:
-      postgres:
-        condition: service_healthy
-      arango:
-        condition: service_healthy
-      seaweedfs:
-        condition: service_healthy
+      - seaweed_data:/data
+      - ./seaweedfs-s3.local.json:/etc/seaweedfs/s3.json:ro   # généré, non versionné (clés YGPU_SEAWEED_*)
+    networks: [backend]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
 
+  bootstrap:
+    <<: *hardening
+    build: {context: ., dockerfile: dockerfiles/Dockerfile.app}
+    image: ygpu/app:dev
+    restart: "no"
+    command: ["python", "-m", "gpuserv.bootstrap"]
+    environment:
+      <<: [*app-env, *acc-env]
+      AUTO_MIGRATE: "true"
+      OUTBOX_READER_PASSWORD: ${YGPU_OUTBOX_READER_PASSWORD:?YGPU_OUTBOX_READER_PASSWORD doit etre defini dans .env}
+      BOOTSTRAP_STRICT: ${BOOTSTRAP_STRICT:-true}
+    volumes: [ygpu_storage:/app/storage]
+    networks: [backend, accounting]
+    depends_on:
+      postgres: {condition: service_healthy}
+      accounting-db: {condition: service_healthy}
+      redis: {condition: service_started}
+
+  web:
+    <<: *hardening
+    image: ygpu/app:dev
+    environment: *app-env
+    # Tableau de bord local uniquement : exposer via un reverse proxy HTTPS.
+    ports: ["127.0.0.1:${YGPU_APP_PORT:-5000}:8000"]
+    volumes: [ygpu_storage:/app/storage]
+    networks:
+      backend:
+      frontend:
+      opencore:
+        aliases: [ygpu]
+    depends_on:
+      bootstrap: {condition: service_completed_successfully}
+
+  # Files (validations, tâches légères), rappels signés, crédits Workshop Cloud, alertes, facturation, sauvegardes.
+  worker:
+    <<: *hardening
+    image: ygpu/app:dev
+    command: ["python", "-m", "gpuserv.worker"]
+    environment:
+      <<: *app-env
+      WORKER_INTERVAL_SECONDS: ${WORKER_INTERVAL_SECONDS:-10}
+      VALIDATION_THREADS: ${VALIDATION_THREADS:-4}
+    volumes: [ygpu_storage:/app/storage]
+    networks: [backend, frontend, opencore]
+    healthcheck: {disable: true}
+    depends_on:
+      bootstrap: {condition: service_completed_successfully}
+
+  # Entraînements, évaluations, exports (PyTorch) : docker compose --profile training up -d processing
+  processing:
+    profiles: ["training"]
+    build: {context: ., dockerfile: dockerfiles/Dockerfile.processing}
+    image: ygpu/processing:dev
+    environment:
+      <<: *app-env
+      HF_HOME: /app/storage/hf-cache
+    volumes: [ygpu_storage:/app/storage]
+    networks: [backend, frontend]
+    read_only: true
+    tmpfs: ["/tmp", "/home/ygpu"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    shm_size: "2gb"
+    restart: unless-stopped
+    healthcheck: {disable: true}
+    depends_on:
+      bootstrap: {condition: service_completed_successfully}
+
+  # Superviseur RustingStrata : lance les instances (sans shell, environnement minimal), contrôle leur santé.
+  # Le binaire est fourni par l'hôte : RUSTINGSTRATA_DIR=/chemin/vers/dossier contenant « rustingstrata ».
   inference:
-    build:
-      context: .
-      dockerfile: dockerfiles/inference.Dockerfile
-    image: gpuserv/inference:dev
-    profiles: ["gpu"]
-    environment: *app-env
-    expose:
-      - "8000"
+    profiles: ["inference"]
+    <<: *hardening
+    image: ygpu/app:dev
+    command: ["python", "-m", "gpuserv.supervisor"]
+    environment:
+      <<: *app-env
+      STRATA_BIN: /opt/rustingstrata/${YGPU_STRATA_BIN_NAME:-rustingstrata}
+      STRATA_ARGS: ${YGPU_STRATA_ARGS:-}
+      MODEL_CACHE_PATH: /app/storage/model-cache
     volumes:
-      - ./storage:/app/storage
-      - ./model:/app/model
+      - ygpu_storage:/app/storage
+      - ${RUSTINGSTRATA_DIR:-./inference/bin}:/opt/rustingstrata:ro
+    networks: [backend]
+    healthcheck: {disable: true}
     depends_on:
-      postgres:
-        condition: service_healthy
-      arango:
-        condition: service_healthy
-      seaweedfs:
-        condition: service_healthy
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: 1
-              capabilities: [gpu]
+      bootstrap: {condition: service_completed_successfully}
 
+  accounting:
+    <<: *hardening
+    image: ygpu/app:dev
+    command: ["gunicorn", "--workers", "2", "-b", "0.0.0.0:8000", "gpuserv.accounting.app:create_app()"]
+    # Uniquement ses propres variables : aucun secret applicatif. Sauvegardes en lecture seule (liste, contrôle).
+    environment:
+      <<: *acc-env
+      ACCOUNTING_BACKUP_DIR: /app/acc-backups
+    volumes: [accounting_backups:/app/acc-backups:ro]
+    networks: [backend, accounting]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    depends_on:
+      bootstrap: {condition: service_completed_successfully}
+
+  accounting-worker:
+    <<: *hardening
+    image: ygpu/app:dev
+    command: ["python", "-m", "gpuserv.accounting.worker"]
+    # Sauvegarde quotidienne de sa propre base (pg_dump, empreinte, vérification, rétention).
+    environment:
+      <<: *acc-env
+      ACCOUNTING_BACKUP_DIR: /app/acc-backups
+      ACCOUNTING_BACKUP_RETENTION_DAYS: ${YGPU_BACKUP_RETENTION_DAYS:-14}
+    volumes: [accounting_backups:/app/acc-backups]
+    networks: [backend, accounting]
+    healthcheck: {disable: true}
+    depends_on:
+      bootstrap: {condition: service_completed_successfully}
+
+  # ------------------------------------------------------------------ supervision (README §19)
+  prometheus:
+    profiles: ["monitoring"]
+    image: prom/prometheus:v2.55.1
+    user: "65534:${YGPU_HOST_GID:-1000}"   # lit monitoring/prometheus.token (mode 640, groupe de l'hôte)
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/prometheus",
+              "--storage.tsdb.retention.time=30d"]
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - ./monitoring/prometheus.token:/etc/prometheus/token:ro   # = YGPU_SERVICE_TOKEN, non versionné
+      - prometheus_data:/prometheus
+    networks: [backend]
+    <<: *hardening
+
+  alertmanager:
+    profiles: ["monitoring"]
+    image: prom/alertmanager:v0.27.0
+    command: ["--config.file=/etc/alertmanager/alertmanager.yml", "--storage.path=/alertmanager"]
+    volumes:
+      - ./monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager_data:/alertmanager
+    networks: [backend, frontend]
+    <<: *hardening
+
+  grafana:
+    profiles: ["monitoring"]
+    image: grafana/grafana:11.3.0
+    environment:
+      GF_SECURITY_ADMIN_USER: ${YGPU_GRAFANA_USER:-dash}
+      GF_SECURITY_ADMIN_PASSWORD: ${YGPU_GRAFANA_PASSWORD:?YGPU_GRAFANA_PASSWORD doit etre defini dans .env (profil monitoring)}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafana_data:/var/lib/grafana
+    ports: ["127.0.0.1:${YGPU_GRAFANA_PORT:-3005}:3000"]
+    networks: [backend, frontend]
+    <<: *hardening
+
+networks:
+  frontend:
+  backend:
+    internal: true
+  accounting:
+    internal: true
+  opencore:
+    name: opencore-ygpu
 
 volumes:
   postgres_data:
-  arango_data:
+  accounting_data:
+  accounting_backups:
+  ygpu_storage:
   seaweed_data:
-
+  prometheus_data:
+  alertmanager_data:
+  grafana_data:

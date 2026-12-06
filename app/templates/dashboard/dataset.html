@@ -1,0 +1,34 @@
+{% extends "base.html" %}{% from "partials/macros.html" import csrf, action %}
+{% block title %}{{ d.name }}{% endblock %}
+{% block content %}
+{% set here = url_for('dashboard.dataset', dataset_id=d.id) %}
+<div class="top"><div><h1>{{ d.name }}</h1><p>{{ KINDS.get(d.kind, d.kind) }} · application {{ d.app_code }}{% if d.description %} — {{ d.description }}{% endif %}</p></div></div>
+{% macro options() %}
+  <div class="grid g4"><label>Répartition train,val,test<input name="split" value="{{ default_split }}"></label><label>Caractères min.<input type="number" name="min_chars" value="2" min="0"></label>
+  <label>Caractères max.<input type="number" name="max_chars" min="200"></label><label>Graine<input type="number" name="seed" value="42" min="0"></label></div>
+  <label class="check"><input type="checkbox" name="dedup" value="1" checked>Supprimer les doublons<input type="hidden" name="dedup" value="0"></label>
+  <label>Prompt système ajouté (facultatif)<textarea name="system_prompt" maxlength="2000"></textarea></label>
+{% endmacro %}
+<div class="grid g2">
+<div class="card"><h2>Importer un fichier</h2>
+  <form method="post" enctype="multipart/form-data" class="form">{{ csrf() }}<input type="hidden" name="action" value="upload">
+  <label>Fichier (jsonl, json, csv, parquet, zip)<input type="file" name="file" accept=".jsonl,.json,.csv,.parquet,.zip" required></label>
+  {{ options() }}<div><button class="btn">Importer et préparer</button></div></form>
+  <details class="mt small"><summary>Formats reconnus</summary><p>Conversations <code>messages</code> (role / content), ShareGPT <code>conversations</code> (from / value), Alpaca <code>instruction / input / output</code>, questions-réponses <code>question / answer</code>, <code>prompt / completion</code>, images <code>image / caption</code> (ZIP : images + metadata.jsonl). Un champ <code>expect</code> (mots attendus) crée un test fonctionnel, placé dans le jeu de test.</p></details>
+</div>
+<div class="card"><h2>Importer depuis Hugging Face</h2>
+  <form method="get" class="row"><input name="hf_repo" value="{{ hf_repo }}" placeholder="organisation/dataset" required><button class="btn sm ghost">Lister les fichiers</button></form>
+  {% if files %}<div class="table-wrap mt"><table class="table small"><tbody>{% for f in files %}<tr><td class="mono">{{ f.path }}</td><td>{{ f.size | size }}</td><td><button type="button" class="btn sm ghost" data-fill="#hf_file" data-value="{{ f.path }}">Choisir</button></td></tr>{% endfor %}</tbody></table></div>{% endif %}
+  <form method="post" class="form mt">{{ csrf() }}<input type="hidden" name="action" value="hf">
+  <div class="grid g2"><label>Dépôt<input name="hf_repo" value="{{ hf_repo }}" required></label><label>Fichier<input id="hf_file" name="hf_file" required></label></div>
+  <label>Révision<input name="revision" value="main"></label>
+  {{ options() }}<div><button class="btn">Importer (Processing)</button></div></form>
+</div></div>
+<div class="card table-wrap"><h2>Versions</h2><table class="table"><thead><tr><th>Version</th><th>Source</th><th>Statut</th><th>Lignes</th><th>Valides</th><th>Invalides</th><th>Doublons</th><th>Répartition</th><th>Tokens ≈</th><th>Tests fonct.</th><th></th></tr></thead><tbody>
+{% for v in versions %}{% set s = v.stats or {} %}<tr><td><strong>v{{ v.number }}</strong><div class="small muted">{{ v.filename or v.source_ref }}</div><div class="small muted">{{ v.created_at | dt }}</div></td><td>{{ v.source }}</td><td>{{ v.status | status }}</td>
+<td>{{ s.rows | num }}</td><td>{{ s.valid | num }}</td><td>{{ s.invalid | num }}</td><td>{{ s.duplicates | num }}</td><td class="small">{% for k, n in (s.splits or {}).items() %}{{ k }} {{ n }}<br>{% endfor %}</td><td>{{ s.approx_tokens | num }}</td><td>{{ s.functional_tests | num }}</td>
+<td class="nowrap">{% if v.status in ('ready', 'invalid') %}<details><summary>Repréparer</summary><form method="post" class="form">{{ csrf() }}<input type="hidden" name="action" value="rebuild"><input type="hidden" name="version_id" value="{{ v.id }}">{{ options() }}<button class="btn sm">Nouvelle version</button></form></details>{% endif %}
+{% if v.status not in ('processing',) %}{{ action(here, 'delete_version', 'Supprimer', 'btn sm danger', 'Supprimer cette version et ses fichiers ?', {'version_id': v.id}) }}{% endif %}</td></tr>
+{% if v.issues %}<tr><td colspan="11"><details class="small"><summary>{{ v.issues | length }} anomalie(s) détectée(s)</summary><ul>{% for i in v.issues[:50] %}<li>ligne {{ i.row }} : {{ i.issue }}</li>{% endfor %}</ul></details></td></tr>{% endif %}
+{% else %}<tr><td colspan="11" class="empty">Aucune version : importez un fichier.</td></tr>{% endfor %}</tbody></table></div>
+{% endblock %}

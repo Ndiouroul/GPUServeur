@@ -1,0 +1,14 @@
+{% extends "base.html" %}{% from "partials/macros.html" import csrf %}
+{% block title %}Paramètres{% endblock %}
+{% block content %}
+{% set titles = {'pricing': 'Facturation à l\'usage', 'workshop': 'Workshop Cloud', 'alerts': 'Alertes et mesures', 'inference': 'Inférence', 'resources': 'Ressources et priorités', 'training': 'Entraînement et datasets', 'backups': 'Sauvegardes'} %}
+<div class="top"><div><h1>Paramètres</h1><p>Chaque modification crée une version datée et justifiée (historique ci-dessous).</p></div></div>
+<form method="post" class="form">{{ csrf() }}
+<div class="grid g2">{% for sec, values in cfg.items() %}<div class="card"><h2>{{ titles.get(sec, sec) }}</h2><div class="grid g2">
+{% for k, v in values.items() %}<label>{{ k }}{% if v is sameas true or v is sameas false %}<select name="{{ sec }}.{{ k }}"><option value="true" {{ 'selected' if v }}>oui</option><option value="false" {{ 'selected' if not v }}>non</option></select>
+{% elif v is iterable and v is not string %}<input name="{{ sec }}.{{ k }}" value="{{ v | join(',') }}">{% else %}<input name="{{ sec }}.{{ k }}" value="{{ v }}">{% endif %}
+{% if DEFAULTS[sec][k] != v %}<span class="small muted">défaut : {{ DEFAULTS[sec][k] }}</span>{% endif %}</label>{% endfor %}</div></div>{% endfor %}</div>
+<div class="card row"><label class="grow">Motif de la modification<input name="reason" required minlength="3" maxlength="255"></label><button class="btn">Enregistrer une nouvelle version</button></div>
+</form>
+<div class="card table-wrap"><h2>Historique</h2><table class="table small"><tbody>{% for h in history %}<tr><td>v{{ h.number }}</td><td class="nowrap">{{ h.created_at | dt }}</td><td>{{ h.reason }}</td></tr>{% else %}<tr><td class="empty">Paramètres par défaut.</td></tr>{% endfor %}</tbody></table></div>
+{% endblock %}

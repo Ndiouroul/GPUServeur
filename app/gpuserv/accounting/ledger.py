@@ -1,4 +1,4 @@
-"""Grand livre — noyau commun Cons (readme_cons §5, §5.1 ; référence Y-Shops / Y-Thioune).
+"""Grand livre — noyau commun Cons (readme_cons §5, §5.1 ; référence Y-Shops / Y-GPU).
 
 - chaque écriture est équilibrée (débit = crédit) et porte l'empreinte SHA-256 de la précédente ;
 - aucune suppression : une correction est une contre-passation liée à l'écriture d'origine ;
@@ -165,9 +165,13 @@ def manual_entry(actor, label, lines, dims, justification):
 
 # ------------------------------------------------------------------ soldes et tableau de bord
 def _filtered(q, filters):
+    """Filtre par dimension ; une liste de valeurs vaut « l'une de ces valeurs » (vue consolidée)."""
     for key in DIM_KEYS:
-        if (filters or {}).get(key):
-            q = q.where(getattr(Line, key) == filters[key])
+        value = (filters or {}).get(key)
+        if isinstance(value, (list, tuple)):
+            q = q.where(getattr(Line, key).in_([str(v) for v in value][:500]))
+        elif value:
+            q = q.where(getattr(Line, key) == value)
     return q
 
 

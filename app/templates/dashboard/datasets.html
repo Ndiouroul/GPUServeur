@@ -1,0 +1,22 @@
+{% extends "base.html" %}{% from "partials/macros.html" import csrf %}
+{% block title %}Datasets{% endblock %}
+{% block content %}
+<div class="top"><div><h1>Datasets</h1><p>Import (JSONL, JSON, CSV, Parquet, ZIP d'images ou Hugging Face), validation, nettoyage, déduplication, découpage entraînement / validation / test, versions.</p></div></div>
+<form class="card row wrap" method="get"><label>Application<select name="app"><option value="">Toutes</option>{% for c in codes %}<option {{ 'selected' if request.args.get('app') == c }}>{{ c }}</option>{% endfor %}</select></label><button class="btn sm">Filtrer</button></form>
+<div class="card table-wrap"><table class="table"><thead><tr><th>Dataset</th><th>Application</th><th>Type</th><th>Versions</th><th>Dernière version</th><th>Exemples valides</th></tr></thead><tbody>
+{% for d in rows %}{% set vs = versions(d) %}<tr><td><a class="strong" href="{{ url_for('dashboard.dataset', dataset_id=d.id) }}">{{ d.name }}</a><div class="small muted">{{ d.description[:120] }}</div></td><td>{{ d.app_code }}</td><td>{{ KINDS.get(d.kind, d.kind) }}</td><td>{{ vs | length }}</td>
+<td>{% if vs %}v{{ vs[0].number }} {{ vs[0].status | status }}{% else %}—{% endif %}</td><td>{{ ((vs[0].stats or {}).get('valid') if vs else None) | num }}</td></tr>
+{% else %}<tr><td colspan="6" class="empty">Aucun dataset.</td></tr>{% endfor %}</tbody></table></div>
+<div class="grid g2">
+<div class="card"><h2>Nouveau dataset</h2><form method="post" class="form">{{ csrf() }}
+  <div class="grid g2"><label>Nom<input name="name" required maxlength="120"></label>
+  <label>Application<select name="app_code" required>{% for c in codes %}<option>{{ c }}</option>{% endfor %}</select></label></div>
+  <label>Type de données<select name="kind">{% for k, v in KINDS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
+  <label>Description<textarea name="description" maxlength="1000"></textarea></label>
+  <div><button class="btn">Créer</button></div></form></div>
+<div class="card"><h2>Rechercher un dataset Hugging Face</h2>
+  <form method="get" class="row"><input name="q" value="{{ q }}" placeholder="ex. sharegpt french" required><button class="btn sm">Rechercher</button></form>
+  {% if results is not none %}<table class="table mt small"><tbody>{% for r in results %}<tr><td class="mono">{{ r.id }}</td><td class="muted nowrap">{{ r.downloads | num }} ↓</td></tr>{% else %}<tr><td class="empty">Aucun résultat.</td></tr>{% endfor %}</tbody></table>
+  <p class="small muted">Créez le dataset, puis importez le fichier choisi depuis sa fiche.</p>{% endif %}</div>
+</div>
+{% endblock %}

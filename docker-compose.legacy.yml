@@ -1,0 +1,146 @@
+# =============================================================================
+#  gpuserv — docker-compose de reconstruction
+#
+#  ⚠️  Fichier déduit de l'arborescence du projet, pas la configuration
+#       d'origine. Les noms de modules, collections et buckets restent à
+#       confirmer avec les vraies sources.
+#
+#  Services : PostgreSQL, ArangoDB, SeaweedFS (S3)
+#  Démarrage :
+#      cp .env.example .env
+#      docker compose up -d --build
+# =============================================================================
+name: gpuserv
+
+x-app-build: &app-build
+  context: .
+  dockerfile: dockerfiles/Dockerfile
+
+x-app-env: &app-env
+  PROJECT_NAME: gpuserv
+  POSTGRES_DSN: ${POSTGRES_DSN:-postgresql+psycopg://cons:cons@postgres:5432/gpuserv}
+  POSTGRES_ECHO: ${POSTGRES_ECHO:-false}
+  ARANGO_URL: ${ARANGO_URL:-http://arango:8529}
+  ARANGO_USER: ${ARANGO_USER:-root}
+  ARANGO_PASSWORD: ${ARANGO_PASSWORD:-cons}
+  ARANGO_DB: ${ARANGO_DB:-gpuserv}
+  SEAWEED_ENDPOINT: ${SEAWEED_ENDPOINT:-http://seaweedfs:8333}
+  SEAWEED_ACCESS_KEY: ${SEAWEED_ACCESS_KEY:-cons}
+  SEAWEED_SECRET_KEY: ${SEAWEED_SECRET_KEY:-cons-secret}
+  SEAWEED_REGION: ${SEAWEED_REGION:-us-east-1}
+  SEAWEED_BUCKETS: ${SEAWEED_BUCKETS:-gpuserv-models,gpuserv-datasets}
+  SECRET_KEY: ${SECRET_KEY:-dev-only-change-me}
+  BOOTSTRAP_STRICT: ${BOOTSTRAP_STRICT:-false}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-gpuserv}
+      POSTGRES_USER: ${POSTGRES_USER:-cons}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cons}
+    ports:
+      - "${POSTGRES_PORT:-5437}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 5s
+
+  arango:
+    image: arangodb:3.12
+    environment:
+      ARANGO_ROOT_PASSWORD: ${ARANGO_PASSWORD:-cons}
+    ports:
+      - "${ARANGO_PORT:-8534}:8529"
+    volumes:
+      - arango_data:/var/lib/arangodb3
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          arangosh --server.endpoint tcp://127.0.0.1:8529
+          --server.username root
+          --server.password "$${ARANGO_ROOT_PASSWORD}"
+          --javascript.execute-string "db._version()" >/dev/null 2>&1
+      interval: 10s
+      timeout: 10s
+      retries: 20
+      start_period: 20s
+
+  seaweedfs:
+    image: chrislusf/seaweedfs:latest
+    command:
+      - server
+      - -s3
+      - -s3.port=8333
+      - -s3.config=/etc/seaweedfs/s3.json
+      - -dir=/data
+      - -master.volumeSizeLimitMB=1024
+    ports:
+      - "${SEAWEED_S3_PORT:-8338}:8333"
+      - "${SEAWEED_MASTER_PORT:-9338}:9333"
+      - "${SEAWEED_FILER_PORT:-8893}:8888"
+    volumes:
+      - seaweed_data:/data
+      - ./seaweedfs-s3.json:/etc/seaweedfs/s3.json:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9333/cluster/status >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+
+  flask:
+    build: *app-build
+    image: gpuserv/app:dev
+    environment: *app-env
+    ports:
+      - "${APP_PORT:-5000}:8000"
+    volumes:
+      - ./storage:/app/storage
+      - ./model:/app/model
+    depends_on:
+      postgres:
+        condition: service_healthy
+      arango:
+        condition: service_healthy
+      seaweedfs:
+        condition: service_healthy
+
+  inference:
+    build:
+      context: .
+      dockerfile: dockerfiles/inference.Dockerfile
+    image: gpuserv/inference:dev
+    profiles: ["gpu"]
+    environment: *app-env
+    expose:
+      - "8000"
+    volumes:
+      - ./storage:/app/storage
+      - ./model:/app/model
+    depends_on:
+      postgres:
+        condition: service_healthy
+      arango:
+        condition: service_healthy
+      seaweedfs:
+        condition: service_healthy
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+
+volumes:
+  postgres_data:
+  arango_data:
+  seaweed_data:
+

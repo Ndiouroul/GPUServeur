@@ -1,0 +1,31 @@
+{% extends "base.html" %}{% from "partials/macros.html" import csrf %}
+{% block title %}Model Library{% endblock %}
+{% block content %}
+<div class="top"><div><h1>Model Library</h1><p>Modèles de base, modèles entraînés, checkpoints, adaptateurs et formats prêts pour l'inférence — versionnés, avec empreintes.</p></div></div>
+<form class="card row wrap" method="get">
+  <label>Famille<select name="family"><option value="">Toutes</option>{% for k, v in FAMILIES.items() %}<option value="{{ k }}" {{ 'selected' if request.args.get('family') == k }}>{{ v }}</option>{% endfor %}</select></label>
+  <label>Type<select name="kind"><option value="">Tous</option>{% for k, v in KINDS.items() %}<option value="{{ k }}" {{ 'selected' if request.args.get('kind') == k }}>{{ v }}</option>{% endfor %}</select></label>
+  <label class="check"><input type="checkbox" name="archives" value="1" {{ 'checked' if request.args.get('archives') }}>Archives</label>
+  <button class="btn sm">Filtrer</button></form>
+<div class="card table-wrap"><table class="table"><thead><tr><th>Modèle</th><th>Famille</th><th>Type</th><th>Application</th><th>Architecture</th><th>Paramètres</th><th>Licence</th><th>Versions</th><th>Statut</th></tr></thead><tbody>
+{% for m in rows %}{% set vs = versions(m) %}<tr><td><a class="strong" href="{{ url_for('dashboard.model', model_id=m.id) }}">{{ m.name }}</a><div class="small muted mono">{{ m.hf_repo or m.slug }}</div></td>
+<td>{{ FAMILIES.get(m.family, m.family) }}</td><td>{{ KINDS.get(m.kind, m.kind) }}</td><td>{{ m.app_code or 'toutes' }}</td><td class="small">{{ m.architecture or '—' }}{% if m.multimodal %} <span class="badge info">multimodal</span>{% endif %}</td>
+<td>{{ (m.params_b | num(1) ~ ' B') if m.params_b else '—' }}</td><td class="small">{{ m.license or '—' }}</td><td>{{ vs | length }}{% if vs %} <span class="small muted">(v{{ vs[0].number }} {{ vs[0].status }})</span>{% endif %}</td><td>{{ m.status | status }}</td></tr>
+{% else %}<tr><td colspan="9" class="empty">Bibliothèque vide.</td></tr>{% endfor %}</tbody></table></div>
+<div class="grid g2">
+<div class="card"><h2>Rechercher sur Hugging Face</h2>
+  <form method="get" class="row"><input name="q" value="{{ q }}" placeholder="ex. Qwen3-VL GGUF" required><select name="task"><option value="">Toutes tâches</option><option value="text-generation">Génération de texte</option><option value="image-text-to-text">Image + texte</option></select><button class="btn sm">Rechercher</button></form>
+  {% if results is not none %}<table class="table mt"><tbody>{% for r in results %}<tr><td class="mono small">{{ r.id }}</td><td class="small muted nowrap">{{ r.downloads | num }} ↓ · {{ r.likes | num }} ♥</td><td><button type="button" class="btn sm ghost" data-fill="#hf_repo" data-value="{{ r.id }}">Choisir</button></td></tr>
+  {% else %}<tr><td class="empty">Aucun résultat.</td></tr>{% endfor %}</tbody></table>{% endif %}
+</div>
+<div class="card"><h2>Ajouter un modèle</h2>
+<form method="post" class="form">{{ csrf() }}
+  <label>Dépôt Hugging Face<input id="hf_repo" name="hf_repo" placeholder="organisation/modele" required></label>
+  <div class="grid g2"><label>Nom affiché<input name="name"></label><label>Révision<input name="revision" value="main"></label>
+  <label>Famille<select name="family">{% for k, v in FAMILIES.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
+  <label>Type<select name="kind">{% for k, v in KINDS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
+  <label>Réservé à l'application<select name="app_code"><option value="">— toutes —</option>{% for c in codes %}<option>{{ c }}</option>{% endfor %}</select></label></div>
+  <p class="small muted">La fiche (licence, architecture, taille, fichiers GGUF / MMProj, compatibilité) est lue sur Hugging Face ; le téléchargement se lance ensuite depuis la fiche du modèle.</p>
+  <div><button class="btn">Ajouter</button></div></form></div>
+</div>
+{% endblock %}

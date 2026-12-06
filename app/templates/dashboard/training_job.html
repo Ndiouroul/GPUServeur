@@ -1,0 +1,39 @@
+{% extends "base.html" %}{% from "partials/macros.html" import csrf, action, svg_chart %}
+{% block title %}{{ j.number }}{% endblock %}
+{% block content %}
+{% set here = url_for('dashboard.training_job', job_id=j.id) %}
+<div class="top"><div><h1>{{ j.number }} {{ j.status | status }}</h1><p>{{ j.method }} · application {{ j.app_code }} · demandé par {{ j.requested_by }} le {{ j.created_at | dt }}</p></div>
+<div class="row">{% if j.status in ('queued', 'deferred') %}{{ action(here, 'admit', 'Réévaluer l\'admission') }}{% endif %}
+{% if j.status in ('queued', 'deferred', 'running') %}{{ action(here, 'cancel', 'Annuler', 'btn sm danger', 'Annuler cet entraînement ? Le dernier checkpoint est conservé.') }}{% endif %}
+{% if j.status in ('failed', 'cancelled') %}{{ action(here, 'resume', 'Reprendre au dernier checkpoint', 'btn sm') }}{% endif %}</div></div>
+{% if j.defer_reason %}<div class="flash info">Différé : {{ j.defer_reason }}</div>{% endif %}
+{% if j.error %}<div class="flash error">{{ j.error[:1000] }}</div>{% endif %}
+<div class="grid g4">
+  <div class="stat info"><b>{{ (j.progress * 100) | num(1) }} %</b><span>pas {{ j.step }} / {{ j.total_steps or '?' }} · epoch {{ j.epoch | num(2) }}</span><div class="bar"><i class="{{ (j.progress * 100) | pct }}"></i></div></div>
+  <div class="stat"><b>{{ (j.last_metrics or {}).get('loss') | num(4) }}</b><span>perte d'entraînement</span></div>
+  <div class="stat"><b>{{ (j.last_metrics or {}).get('eval_loss') | num(4) }}</b><span>perte de validation</span></div>
+  <div class="stat"><b>{{ (j.estimate or {}).get('vram_mb') | mb }}</b><span>VRAM estimée</span></div>
+</div>
+<div class="grid g2 mt">
+  <div class="card"><h3>Perte d'entraînement</h3>{{ svg_chart(loss_chart) }}</div>
+  <div class="card"><h3>Perte de validation</h3>{{ svg_chart(eval_chart, 'alt') }}</div>
+</div>
+<div class="grid g3">
+<div class="card"><h3>Entrées</h3><dl class="kv small left">
+  <dt>Modèle de base</dt><dd>{% if base_model %}<a href="{{ url_for('dashboard.model', model_id=base_model.id) }}">{{ base_model.name }}</a> v{{ base.number }}{% else %}—{% endif %}</dd>
+  <dt>Dataset</dt><dd>{% if dv %}<a href="{{ url_for('dashboard.dataset', dataset_id=dv.dataset_id) }}">v{{ dv.number }}</a> ({{ (dv.stats or {}).get('valid') | num }} exemples){% else %}—{% endif %}</dd>
+  <dt>Résultat</dt><dd>{% if result %}<a href="{{ url_for('dashboard.model', model_id=result.model_id) }}">v{{ result.number }}</a> {{ result.status | status }}{% else %}—{% endif %}</dd>
+  <dt>Tâche</dt><dd>{% if task %}{{ task.status | status }} {{ task.message }} <span class="mono small">{{ task.worker_id }}</span>{% else %}—{% endif %}</dd>
+  <dt>Début / fin</dt><dd>{{ j.started_at | dt }} → {{ j.finished_at | dt }}</dd></dl></div>
+<div class="card"><h3>Hyperparamètres</h3><dl class="kv small">{% for k, v in (j.params or {}).items() %}<dt>{{ k }}</dt><dd>{{ v }}</dd>{% endfor %}</dl></div>
+<div class="card"><h3>Estimation mémoire</h3><dl class="kv small">{% for k, v in (j.estimate or {}).items() %}<dt>{{ k }}</dt><dd>{{ v | mb if k.endswith('_mb') else v }}</dd>{% endfor %}</dl></div>
+</div>
+<div class="grid g2">
+<div class="card table-wrap"><h3>Checkpoints</h3><table class="table"><tbody>{% for c in checkpoints %}<tr><td>pas {{ c.step }}</td><td>{{ c.size_bytes | size }}</td><td class="small">{{ c.created_at | dt }}</td></tr>{% else %}<tr><td class="empty">Aucun checkpoint.</td></tr>{% endfor %}</tbody></table></div>
+<div class="card table-wrap"><h3>Évaluations du modèle produit</h3><table class="table"><tbody>{% for e in evaluations %}<tr><td>{{ e.status | status }} {{ (e.verdict or 'none') | status }}</td><td class="small">{% for k, v in (e.metrics or {}).items() if k != 'tests' %}<div>{{ k }} : {{ v }}</div>{% endfor %}</td></tr>
+{% else %}<tr><td class="empty">Évaluation automatique à la fin de l'entraînement.</td></tr>{% endfor %}</tbody></table></div>
+</div>
+<div class="card table-wrap"><h3>Métriques ({{ metrics | length }} points)</h3><table class="table small"><thead><tr><th>Pas</th><th>Epoch</th><th>Perte</th><th>Perte val.</th><th>Learning rate</th><th>Mémoire GPU</th><th>Heure</th></tr></thead><tbody>
+{% for m in metrics[-40:] | reverse %}<tr><td>{{ m.step }}</td><td>{{ m.epoch | num(2) }}</td><td>{{ m.loss | num(4) }}</td><td>{{ m.eval_loss | num(4) }}</td><td class="mono">{{ m.learning_rate }}</td><td>{{ m.gpu_mem_mb | mb }}</td><td>{{ m.at | dt('%H:%M:%S') }}</td></tr>
+{% else %}<tr><td colspan="7" class="empty">Aucune métrique.</td></tr>{% endfor %}</tbody></table></div>
+{% endblock %}

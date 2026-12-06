@@ -1,0 +1,27 @@
+{% extends "base.html" %}{% from "partials/macros.html" import csrf, action, app_checks %}
+{% block title %}{{ inst.name }}{% endblock %}
+{% block content %}
+{% set here = url_for('dashboard.instance', instance_id=inst.id) %}
+<div class="top"><div><h1>{{ inst.name }} {{ inst.status | status }}</h1><p>{{ inst.kind }} · {{ inst.engine }}{% if m %} · {{ m.name }} v{{ v.number }}{% endif %}{% if inst.endpoint %} · <span class="mono">{{ inst.endpoint }}</span>{% endif %}</p></div>
+<div class="row">{% if inst.desired_state == 'stopped' %}{{ action(here, 'start', 'Démarrer', 'btn sm') }}{% else %}{{ action(here, 'restart', 'Redémarrer') }}{{ action(here, 'stop', 'Arrêter', 'btn sm danger', 'Arrêter l\'instance et libérer sa mémoire GPU ?') }}{% endif %}
+{% if inst.status in ('stopped', 'failed') %}{{ action(here, 'delete', 'Supprimer', 'btn sm danger', 'Supprimer définitivement cette instance ?') }}{% endif %}</div></div>
+{% if inst.last_error %}<div class="flash error"><strong>Dernière erreur :</strong> <span class="mono small">{{ inst.last_error }}</span></div>{% endif %}
+<div class="grid g4">
+  <div class="stat"><b>{{ inst.vram_mb | mb }}</b><span>VRAM réservée (estimée {{ est.vram_mb | mb }})</span></div>
+  <div class="stat"><b>{{ avail | mb }}</b><span>VRAM disponible hors cette instance</span></div>
+  <div class="stat"><b>{{ stats.completed }} / {{ stats.failed }}</b><span>24 h : réussies / échouées · {{ stats.avg_ms }} ms</span></div>
+  <div class="stat"><b>{{ stats7.tokens | num }}</b><span>tokens sur 7 jours · {{ inst.restarts }} redémarrage(s)</span></div>
+</div>
+<div class="grid g2 mt">
+<div class="card"><h2>Paramètres</h2><form method="post" class="form">{{ csrf() }}<input type="hidden" name="action" value="update">
+<div class="grid g3">{% for k, (lo, hi, d) in PARAMS.items() %}<label>{{ k }}<input type="number" name="{{ k }}" value="{{ (inst.params or {}).get(k, d) }}" min="{{ lo }}" max="{{ hi }}"></label>{% endfor %}
+<label>temperature<input name="temperature" value="{{ (inst.params or {}).get('temperature', 0.4) }}"></label></div>
+<p class="small muted">Les nouveaux paramètres s'appliquent au prochain démarrage.</p><div><button class="btn sm">Enregistrer</button></div></form></div>
+<div class="card"><h2>Applications servies</h2><form method="post" class="form">{{ csrf() }}<input type="hidden" name="action" value="assign">
+{{ app_checks(codes, inst.app_codes) }}<p class="small muted">Aucune cochée : instance partagée entre toutes les applications autorisées.</p><div><button class="btn sm">Enregistrer</button></div></form>
+<h3 class="mt">Estimation</h3><dl class="kv small">{% for k, val in est.items() %}<dt>{{ k }}</dt><dd>{{ val | mb if k.endswith('_mb') else val }}</dd>{% endfor %}</dl></div>
+</div>
+<div class="card table-wrap"><h2>Dernières requêtes</h2><table class="table"><thead><tr><th>Date</th><th>Application</th><th>Type</th><th>Statut</th><th>Latence</th><th>Tokens</th><th>Images</th></tr></thead><tbody>
+{% for r in requests %}<tr><td class="small nowrap">{{ r.created_at | dt('%d/%m %H:%M:%S') }}</td><td>{{ apps[r.app_id].code if r.app_id in apps else '—' }}</td><td>{{ r.kind }}</td><td>{{ r.status | status }}</td><td>{{ r.latency_ms | num }} ms</td><td>{{ (r.tokens_in + r.tokens_out) | num }}</td><td>{{ r.images }}</td></tr>
+{% else %}<tr><td colspan="7" class="empty">Aucune requête.</td></tr>{% endfor %}</tbody></table></div>
+{% endblock %}

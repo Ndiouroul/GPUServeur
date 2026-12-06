@@ -126,3 +126,37 @@ def clean_phone(value, required=False):
     if required and len(phone) < 8:
         raise DomainError("Numéro de téléphone invalide.")
     return phone
+
+
+# Numéros mobiles sénégalais (maquette) : 9 chiffres commençant par 70, 75, 76, 77 ou 78.
+SN_MOBILE_RE = re.compile(r"^7[05678]\d{7}$")
+PAY_PREFIXES = {"wave": ("70", "75", "76", "77", "78"), "om": ("77", "78"), "free": ("76",)}
+
+
+def sn_phone(value, required=True, method=None):
+    """Normalise un mobile sénégalais en 9 chiffres (sans +221). ``method`` : wave | om | free (préfixes de
+    l'opérateur). Renvoie "" si facultatif et vide."""
+    digits = re.sub(r"\D", "", value or "")
+    if digits.startswith("00221"):
+        digits = digits[5:]
+    elif digits.startswith("221") and len(digits) == 12:
+        digits = digits[3:]
+    if not digits and not required:
+        return ""
+    if not SN_MOBILE_RE.match(digits):
+        raise DomainError("Numéro mobile sénégalais invalide (9 chiffres commençant par 70, 75, 76, 77 ou 78).")
+    if method in PAY_PREFIXES and not digits.startswith(PAY_PREFIXES[method]):
+        names = {"wave": "Wave", "om": "Orange Money", "free": "Free Money"}
+        raise DomainError(f"Ce numéro n'est pas compatible avec {names[method]} "
+                          f"(préfixes {', '.join(PAY_PREFIXES[method])}).")
+    return digits
+
+
+def fmt_phone(digits):
+    d = re.sub(r"\D", "", digits or "")
+    return f"+221 {d[:2]} {d[2:5]} {d[5:7]} {d[7:]}" if len(d) == 9 else d
+
+
+def mask_phone(digits):
+    d = re.sub(r"\D", "", digits or "")
+    return f"+221 {d[:2]} *** ** {d[7:]}" if len(d) == 9 else ""

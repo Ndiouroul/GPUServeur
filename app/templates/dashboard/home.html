@@ -1,0 +1,51 @@
+{% extends "base.html" %}{% from "partials/macros.html" import bar %}
+{% block title %}Dashboard{% endblock %}
+{% block body_attrs %} data-live="{{ url_for('dashboard.state_json') }}"{% endblock %}
+{% block content %}
+<div class="top"><div><h1>Dashboard</h1><p>État global du centre IA — mesures du <span data-k="sampled">{{ ov.sampled_at | dt('%d/%m %H:%M:%S') }}</span>, rafraîchies toutes les 5 s.</p></div></div>
+{% set vpct = (100 * ov.vram_used_mb / ov.vram_total_mb) if ov.vram_total_mb else 0 %}
+<div class="grid g4">
+  <div class="stat info"><b><span data-k="vram_used">{{ ov.vram_used_mb | mb }}</span> / <span data-k="vram_total">{{ ov.vram_total_mb | mb }}</span></b><span>VRAM utilisée{% if not ov.gpus %} — aucun GPU détecté{% endif %}</span>{{ bar(vpct, 'data-bar="vram"') }}</div>
+  <div class="stat {{ 'warn' if ov.queue_depth else 'ok' }}"><b data-k="queue">{{ ov.queue_depth }}</b><span>requêtes en attente</span></div>
+  <div class="stat info"><b data-k="training">{{ ov.training_running }}</b><span>entraînement(s) en cours · <span data-k="tasks_queued">{{ ov.tasks.queued + ov.tasks.deferred }}</span> tâche(s) en file</span></div>
+  <div class="stat {{ 'bad' if firing else 'ok' }}"><b data-k="alerts">{{ firing | length }}</b><span>alerte(s) active(s)</span></div>
+</div>
+<div class="grid g3 mt">
+  <div class="card"><h3>GPU</h3>
+    {% for gp in ov.gpus %}{% set i = gp.index or 0 %}
+      <div class="row between"><strong>{{ gp.name }}</strong><span class="small muted">GPU {{ i }}</span></div>
+      <div class="row between small"><span>Utilisation</span><span data-g="{{ i }}-util">{{ gp.util | num }} %</span></div>{{ bar(gp.util, 'data-gbar="%s-util"' % i) }}
+      <div class="row between small mt"><span>VRAM</span><span data-g="{{ i }}-mem">{{ gp.mem_used_mb | mb }} / {{ gp.mem_total_mb | mb }}</span></div>{{ bar((100 * gp.mem_used_mb / gp.mem_total_mb) if gp.mem_total_mb else 0, 'data-gbar="%s-mem"' % i) }}
+      <div class="row between small mt"><span>Température · puissance</span><span><span data-g="{{ i }}-temp">{{ gp.temp | num }} °C</span> · <span data-g="{{ i }}-power">{{ gp.power_w | num }} W</span></span></div>
+    {% else %}<p class="muted">Aucune mesure GPU (nvidia-smi ou DCGM indisponible). Les moteurs de repli locaux des applications prennent le relais.</p>{% endfor %}
+    <dl class="kv mt small"><dt>VRAM réservée</dt><dd data-k="vram_reserved">{{ ov.vram_reserved_mb | mb }}</dd><dt>VRAM disponible</dt><dd data-k="vram_available">{{ ov.vram_available_mb | mb }}</dd>
+      <dt>CPU</dt><dd data-k="cpu">{{ ov.cpu_pct | num }} %</dd><dt>RAM</dt><dd data-k="ram">{{ ov.ram_used_mb | mb }} / {{ ov.ram_total_mb | mb }}</dd><dt>Disque libre</dt><dd>{{ ov.disk_free_mb | mb }}</dd></dl>
+  </div>
+  <div class="card"><h3>Instances d'inférence</h3>
+    <table class="table"><tbody>{% for i in inst %}<tr><td><a href="{{ url_for('dashboard.instance', instance_id=i.id) }}">{{ i.name }}</a><div class="small muted">{{ i.kind }} · {{ i.engine }} · {{ (i.app_codes | join(', ')) or 'partagée' }}</div></td><td class="right">{{ i.status | status }}</td></tr>
+    {% else %}<tr><td class="empty">Aucune instance. <a href="{{ url_for('dashboard.inference_page') }}">En créer une</a>.</td></tr>{% endfor %}</tbody></table>
+    <dl class="kv small mt"><dt>Validations en file</dt><dd>{{ status.queued_validations }}</dd><dt>File Workshop Cloud</dt><dd>{{ status.workshop_queue }}</dd>
+      <dt>24 h : réussies / échouées</dt><dd>{{ status.last_24h.completed }} / {{ status.last_24h.failed }}</dd></dl>
+  </div>
+  <div class="card"><h3>Processus</h3>
+    <table class="table"><tbody>{% for w in ov.workers %}<tr><td>{{ w.role }}<div class="small muted mono">{{ w.id }}</div></td><td class="right">{{ ('running' if w.alive else 'stopped') | status }}<div class="small muted">{{ w.seen_at | dt('%H:%M:%S') }}</div></td></tr>
+    {% else %}<tr><td class="empty">Aucun battement reçu (worker, inférence, Processing).</td></tr>{% endfor %}</tbody></table>
+  </div>
+</div>
+<div class="grid g2 mt">
+  <div class="card table-wrap"><h3>Alertes actives</h3><table class="table"><tbody>
+    {% for a in firing %}<tr><td>{{ a.level | status }}</td><td><strong>{{ a.rule }}</strong> — {{ a.resource }}<div class="small muted">{{ a.message }} ({{ a.value }} / seuil {{ a.threshold }})</div></td><td class="nowrap small">{{ a.started_at | dt('%d/%m %H:%M') }}</td></tr>
+    {% else %}<tr><td class="empty">Aucune alerte active.</td></tr>{% endfor %}</tbody></table></div>
+  <div class="card table-wrap"><h3>Usage du jour par application</h3><table class="table"><thead><tr><th>Application</th><th>Conversations</th><th>Validations</th><th>Échecs</th><th>Montant</th></tr></thead><tbody>
+    {% for app_id, u in usage.items() %}<tr><td>{{ apps[app_id].code if app_id in apps else app_id }}</td><td>{{ u.chat }}</td><td>{{ u.validations }}</td><td>{{ u.failures }}</td><td>{{ u.amount | fcfa }}</td></tr>
+    {% else %}<tr><td colspan="5" class="empty">Aucune requête aujourd'hui.</td></tr>{% endfor %}</tbody></table></div>
+</div>
+<div class="grid g2">
+  <div class="card table-wrap"><h3>Entraînements récents</h3><table class="table"><tbody>
+    {% for j in running_jobs[:8] %}<tr><td><a href="{{ url_for('dashboard.training_job', job_id=j.id) }}">{{ j.number }}</a> <span class="small muted">{{ j.app_code }} · {{ j.method }}</span></td><td>{{ j.status | status }}</td><td class="nowrap">{{ (j.progress * 100) | num }} %</td></tr>
+    {% else %}<tr><td class="empty">Aucun entraînement.</td></tr>{% endfor %}</tbody></table></div>
+  <div class="card table-wrap"><h3>Tâches récentes</h3><table class="table"><tbody>
+    {% for t in tasks %}<tr><td>{{ t.kind }}<div class="small muted">{{ t.message }}</div></td><td>{{ t.status | status }}</td><td class="nowrap small">{{ t.created_at | dt('%d/%m %H:%M') }}</td></tr>
+    {% else %}<tr><td class="empty">Aucune tâche.</td></tr>{% endfor %}</tbody></table></div>
+</div>
+{% endblock %}

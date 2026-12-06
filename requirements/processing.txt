@@ -1,0 +1,7 @@
+# Conteneur Processing (entraînements, évaluations, exports GGUF) : s'ajoute à app.txt sur une image PyTorch.
+transformers>=4.51,<5
+accelerate>=1.0,<2
+peft>=0.13,<1
+safetensors>=0.4,<1
+sentencepiece>=0.2,<1
+bitsandbytes>=0.44,<1 ; platform_machine == "x86_64"

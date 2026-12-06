@@ -1,0 +1,1084 @@
+# Généré automatiquement — ne pas modifier à la main.
+openapi: "3.0.3"
+info:
+  title: "Y-GPU Server API"
+  version: "1.0.0"
+  description: "API centrale /api/v1 de Y-GPU Server, générée depuis la table de routes. Le contrat des clients YGPUClient (conversations, validation/requests) répond par un objet à plat ; les autres routes par l'enveloppe {success, code, message, data, error, request_id}. Rappels signés vers l'application : POST {callback_url}, en-têtes X-YGPU-Timestamp et X-YGPU-Signature = HMAC-SHA256(secret, timestamp + '.' + corps), fenêtre 300 s. Régénérer : python ../docs/api/gen_openapi.py (depuis app/)."
+servers:
+  - url: "/api/v1"
+paths:
+  "/apps":
+    get:
+      tags:
+        - "apps"
+      summary: "apps list"
+      operationId: "apps_list_get"
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "4XX":
+          $ref: "#/components/responses/Error"
+        "503":
+          description: "Aucune instance disponible : le client bascule sur son moteur local"
+      security:
+        - adminToken: []
+        - adminSession: []
+  "/apps/{app_id}":
+    get:
+      tags:
+        - "apps"
+      summary: "apps detail"
+      operationId: "apps_detail_get"
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "4XX":
+          $ref: "#/components/responses/Error"
+        "503":
+          description: "Aucune instance disponible : le client bascule sur son moteur local"
+      parameters:
+        - name: "app_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      security:
+        - adminToken: []
+        - adminSession: []
+    patch:
+      tags:
+        - "apps"
+      summary: "apps detail"
+      operationId: "apps_detail_patch"
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "4XX":
+          $ref: "#/components/responses/Error"
+        "503":
+          description: "Aucune instance disponible : le client bascule sur son moteur local"
+      parameters:
+        - name: "app_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+        - name: "Idempotency-Key"
+          in: "header"
+          required: false
+          schema:
+            type: "string"
+            maxLength: 80
+      security:
+        - adminToken: []
+        - adminSession: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: "object"
+              additionalProperties: true
+  "/apps/{app_id}/disable":
+    post:
+      tags:
+        - "apps"
+      summary: "apps disable"
+      operationId: "apps_disable_post"
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "4XX":
+          $ref: "#/components/responses/Error"
+        "503":
+          description: "Aucune instance disponible : le client bascule sur son moteur local"
+      parameters:
+        - name: "app_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+        - name: "Idempotency-Key"
+          in: "header"
+          required: false
+          schema:
+            type: "string"
+            maxLength: 80
+      security:
+        - adminToken: []
+        - adminSession: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: "object"
+              additionalProperties: true
+  "/apps/{app_id}/enable":
+    post:
+      tags:
+        - "apps"
+      summary: "apps enable"
+      operationId: "apps_enable_post"
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "4XX":
+          $ref: "#/components/responses/Error"
+        "503":
+          description: "Aucune instance disponible : le client bascule sur son moteur local"
+      parameters:
+        - name: "app_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+        - name: "Idempotency-Key"
+          in: "header"
+          required: false
+          schema:
+            type: "string"
+            maxLength: 80
+      security:
+        - adminToken: []
+        - adminSession: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: "object"
+              additionalProperties: true
+  "/apps/{app_id}/keys":
+    post:
+      tags:
+        - "apps"
+      summary: "apps new key"
+      operationId: "apps_new_key_post"
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "4XX":
+          $ref: "#/components/responses/Error"
+        "503":
+          description: "Aucune instance disponible : le client bascule sur son moteur local"
+      parameters:
+        - name: "app_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+        - name: "Idempotency-Key"
+          in: "header"
+          required: false
+          schema:
+            type: "string"
+            maxLength: 80
+      security:
+        - adminToken: []
+        - adminSession: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: "object"
+              additionalProperties: true
+  "/apps/register":
+    post:
+      tags:
+        - "apps"
+      summary: "apps register"
+      operationId: "apps_register_post"
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "4XX":
+          $ref: "#/components/responses/Error"
+        "503":
+          description: "Aucune instance disponible : le client bascule sur son moteur local"
+      security:
+        - adminToken: []
+        - adminSession: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: "object"
+              additionalProperties: true
+      parameters:
+        - name: "Idempotency-Key"
+          in: "header"
+          required: false
+          schema:
+            type: "string"
+            maxLength: 80
+  "/conversations":
+    post:
+      tags:
+        - "conversations"
+      summary: "conversation open"
+      operationId: "conversation_open_post"
+      responses:
+        "200":
+          $ref: "#/components/responses/Flat"
+        "4XX":
+          $ref: "#/components/responses/Error"
+        "503":
+          description: "Aucune instance disponible : le client bascule sur son moteur local"
+      security:
+        - appKey: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: "object"
+              additionalProperties: true
+      parameters:
+        - name: "Idempotency-Key"
+          in: "header"
+          required: false
+          schema:
+            type: "string"
+            maxLength: 80
+  "/conversations/{conversation_id}/messages":
+    post:
+      tags:
+        - "conversations"
+      summary: "conversation message"
+      operationId: "conversation_message_post"
+      responses:
+        "200":
+          $ref: "#/components/responses/Flat"
+        "4XX":
+          $ref: "#/components/responses/Error"
+        "503":
+          description: "Aucune instance disponible : le client bascule sur son moteur local"
+      parameters:
+        - name: "conversation_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+        - name: "Idempotency-Key"
+          in: "header"
+          required: false
+          schema:
+            type: "string"
+            maxLength: 80
+      security:
+        - appKey: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: "object"
+              additionalProperties: true
+  "/exports":
+    get:
+      tags:
+        - "exports"
+      summary: "exports list"
+      operationId: "exports_list_get"
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "4XX":
+          $ref: "#/components/responses/Error"
+        "503":
+          description: "Aucune instance disponible : le client bascule sur son moteur local"
+      security:
+        - appKey: []
+        - adminToken: []
+        - adminSession: []
+  "/exports/{export_id}":
+    get:
+      tags:
+        - "exports"
+      summary: "exports detail"
+      operationId: "exports_detail_get"
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "4XX":
+          $ref: "#/components/responses/Error"
+        "503":
+          description: "Aucune instance disponible : le client bascule sur son moteur local"
+      parameters:
+        - name: "export_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      security:
+        - appKey: []
+        - adminToken: []
+        - adminSession: []
+  "/exports/{export_id}/ack":
+    post:
+      tags:
+        - "exports"
+      summary: "exports ack"
+      operationId: "exports_ack_post"
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "4XX":
+          $ref: "#/components/responses/Error"
+        "503":
+          description: "Aucune instance disponible : le client bascule sur son moteur local"
+      parameters:
+        - name: "export_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+        - name: "Idempotency-Key"
+          in: "header"
+          required: false
+          schema:
+            type: "string"
+            maxLength: 80
+      security:
+        - appKey: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: "object"
+              additionalProperties: true
+  "/exports/{export_id}/files/{name}":
+    get:
+      tags:
+        - "exports"
+      summary: "exports file"
+      operationId: "exports_file_get"
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "4XX":
+          $ref: "#/components/responses/Error"
+        "503":
+          description: "Aucune instance disponible : le client bascule sur son moteur local"
+      parameters:
+        - name: "export_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+        - name: "name"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      security:
+        - appKey: []
+        - adminToken: []
+        - adminSession: []
+  "/health":
+    get:
+      tags:
+        - "health"
+      summary: "État minimal (aucune information sensible) : base de données, Redis, instances en service."
+      operationId: "health_get"
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "4XX":
+          $ref: "#/components/responses/Error"
+        "503":
+          description: "Aucune instance disponible : le client bascule sur son moteur local"
+      security:
+        - {}
+  "/inference/chat":
+    post:
+      tags:
+        - "inference"
+      summary: "inference chat"
+      operationId: "inference_chat_post"
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "4XX":
+          $ref: "#/components/responses/Error"
+        "503":
+          description: "Aucune instance disponible : le client bascule sur son moteur local"
+      security:
+        - appKey: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: "object"
+              additionalProperties: true
+      parameters:
+        - name: "Idempotency-Key"
+          in: "header"
+          required: false
+          schema:
+            type: "string"
+            maxLength: 80
+  "/inference/instances":
+    get:
+      tags:
+        - "inference"
+      summary: "inference instances"
+      operationId: "inference_instances_get"
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "4XX":
+          $ref: "#/components/responses/Error"
+        "503":
+          description: "Aucune instance disponible : le client bascule sur son moteur local"
+      security:
+        - appKey: []
+        - adminToken: []
+        - adminSession: []
+  "/inference/status":
+    get:
+      tags:
+        - "inference"
+      summary: "inference status"
+      operationId: "inference_status_get"
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "4XX":
+          $ref: "#/components/responses/Error"
+        "503":
+          description: "Aucune instance disponible : le client bascule sur son moteur local"
+      security:
+        - appKey: []
+        - adminToken: []
+        - adminSession: []
+  "/inference/validate":
+    post:
+      tags:
+        - "inference"
+      summary: "inference validate"
+      operationId: "inference_validate_post"
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "4XX":
+          $ref: "#/components/responses/Error"
+        "503":
+          description: "Aucune instance disponible : le client bascule sur son moteur local"
+      security:
+        - appKey: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: "object"
+              additionalProperties: true
+      parameters:
+        - name: "Idempotency-Key"
+          in: "header"
+          required: false
+          schema:
+            type: "string"
+            maxLength: 80
+  "/inference/validate/{request_id}":
+    get:
+      tags:
+        - "inference"
+      summary: "inference validate status"
+      operationId: "inference_validate_status_get"
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "4XX":
+          $ref: "#/components/responses/Error"
+        "503":
+          description: "Aucune instance disponible : le client bascule sur son moteur local"
+      parameters:
+        - name: "request_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      security:
+        - appKey: []
+  "/metrics":
+    get:
+      tags:
+        - "metrics"
+      summary: "metrics"
+      operationId: "metrics_get"
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "4XX":
+          $ref: "#/components/responses/Error"
+        "503":
+          description: "Aucune instance disponible : le client bascule sur son moteur local"
+      security:
+        - serviceToken: []
+        - adminSession: []
+  "/models":
+    get:
+      tags:
+        - "models"
+      summary: "models list"
+      operationId: "models_list_get"
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "4XX":
+          $ref: "#/components/responses/Error"
+        "503":
+          description: "Aucune instance disponible : le client bascule sur son moteur local"
+      security:
+        - appKey: []
+        - adminToken: []
+        - adminSession: []
+  "/models/{model_id}":
+    get:
+      tags:
+        - "models"
+      summary: "models detail"
+      operationId: "models_detail_get"
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "4XX":
+          $ref: "#/components/responses/Error"
+        "503":
+          description: "Aucune instance disponible : le client bascule sur son moteur local"
+      parameters:
+        - name: "model_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      security:
+        - appKey: []
+        - adminToken: []
+        - adminSession: []
+  "/models/{model_id}/versions":
+    get:
+      tags:
+        - "models"
+      summary: "models versions"
+      operationId: "models_versions_get"
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "4XX":
+          $ref: "#/components/responses/Error"
+        "503":
+          description: "Aucune instance disponible : le client bascule sur son moteur local"
+      parameters:
+        - name: "model_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      security:
+        - appKey: []
+        - adminToken: []
+        - adminSession: []
+  "/models/{model_id}/versions/{version_id}/files/{name}":
+    get:
+      tags:
+        - "models"
+      summary: "models file"
+      operationId: "models_file_get"
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "4XX":
+          $ref: "#/components/responses/Error"
+        "503":
+          description: "Aucune instance disponible : le client bascule sur son moteur local"
+      parameters:
+        - name: "model_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+        - name: "version_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+        - name: "name"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      security:
+        - appKey: []
+        - adminToken: []
+        - adminSession: []
+  "/resources":
+    get:
+      tags:
+        - "resources"
+      summary: "resources overview"
+      operationId: "resources_overview_get"
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "4XX":
+          $ref: "#/components/responses/Error"
+        "503":
+          description: "Aucune instance disponible : le client bascule sur son moteur local"
+      security:
+        - appKey: []
+        - adminToken: []
+        - adminSession: []
+  "/resources/gpu":
+    get:
+      tags:
+        - "resources"
+      summary: "resources gpu"
+      operationId: "resources_gpu_get"
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "4XX":
+          $ref: "#/components/responses/Error"
+        "503":
+          description: "Aucune instance disponible : le client bascule sur son moteur local"
+      security:
+        - appKey: []
+        - adminToken: []
+        - adminSession: []
+  "/training/jobs":
+    get:
+      tags:
+        - "training"
+      summary: "training jobs"
+      operationId: "training_jobs_get"
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "4XX":
+          $ref: "#/components/responses/Error"
+        "503":
+          description: "Aucune instance disponible : le client bascule sur son moteur local"
+      security:
+        - appKey: []
+        - adminToken: []
+        - adminSession: []
+    post:
+      tags:
+        - "training"
+      summary: "training jobs"
+      operationId: "training_jobs_post"
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "4XX":
+          $ref: "#/components/responses/Error"
+        "503":
+          description: "Aucune instance disponible : le client bascule sur son moteur local"
+      security:
+        - appKey: []
+        - adminToken: []
+        - adminSession: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: "object"
+              additionalProperties: true
+      parameters:
+        - name: "Idempotency-Key"
+          in: "header"
+          required: false
+          schema:
+            type: "string"
+            maxLength: 80
+  "/training/jobs/{job_id}":
+    get:
+      tags:
+        - "training"
+      summary: "training job"
+      operationId: "training_job_get"
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "4XX":
+          $ref: "#/components/responses/Error"
+        "503":
+          description: "Aucune instance disponible : le client bascule sur son moteur local"
+      parameters:
+        - name: "job_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      security:
+        - appKey: []
+        - adminToken: []
+        - adminSession: []
+  "/training/jobs/{job_id}/cancel":
+    post:
+      tags:
+        - "training"
+      summary: "training cancel"
+      operationId: "training_cancel_post"
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "4XX":
+          $ref: "#/components/responses/Error"
+        "503":
+          description: "Aucune instance disponible : le client bascule sur son moteur local"
+      parameters:
+        - name: "job_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+        - name: "Idempotency-Key"
+          in: "header"
+          required: false
+          schema:
+            type: "string"
+            maxLength: 80
+      security:
+        - appKey: []
+        - adminToken: []
+        - adminSession: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: "object"
+              additionalProperties: true
+  "/training/jobs/{job_id}/resume":
+    post:
+      tags:
+        - "training"
+      summary: "training resume"
+      operationId: "training_resume_post"
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "4XX":
+          $ref: "#/components/responses/Error"
+        "503":
+          description: "Aucune instance disponible : le client bascule sur son moteur local"
+      parameters:
+        - name: "job_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+        - name: "Idempotency-Key"
+          in: "header"
+          required: false
+          schema:
+            type: "string"
+            maxLength: 80
+      security:
+        - appKey: []
+        - adminToken: []
+        - adminSession: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: "object"
+              additionalProperties: true
+  "/validation/requests":
+    post:
+      tags:
+        - "validation"
+      summary: "validation submit"
+      operationId: "validation_submit_post"
+      responses:
+        "200":
+          $ref: "#/components/responses/Flat"
+        "4XX":
+          $ref: "#/components/responses/Error"
+        "503":
+          description: "Aucune instance disponible : le client bascule sur son moteur local"
+      security:
+        - appKey: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: "object"
+              additionalProperties: true
+      parameters:
+        - name: "Idempotency-Key"
+          in: "header"
+          required: false
+          schema:
+            type: "string"
+            maxLength: 80
+  "/validation/requests/{request_id}":
+    get:
+      tags:
+        - "validation"
+      summary: "validation status"
+      operationId: "validation_status_get"
+      responses:
+        "200":
+          $ref: "#/components/responses/Flat"
+        "4XX":
+          $ref: "#/components/responses/Error"
+        "503":
+          description: "Aucune instance disponible : le client bascule sur son moteur local"
+      parameters:
+        - name: "request_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      security:
+        - appKey: []
+  "/workshop/heartbeat":
+    post:
+      tags:
+        - "workshop"
+      summary: "workshop heartbeat"
+      operationId: "workshop_heartbeat_post"
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "4XX":
+          $ref: "#/components/responses/Error"
+        "503":
+          description: "Aucune instance disponible : le client bascule sur son moteur local"
+      security:
+        - nodeToken: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: "object"
+              additionalProperties: true
+      parameters:
+        - name: "Idempotency-Key"
+          in: "header"
+          required: false
+          schema:
+            type: "string"
+            maxLength: 80
+  "/workshop/nodes":
+    post:
+      tags:
+        - "workshop"
+      summary: "workshop enroll"
+      operationId: "workshop_enroll_post"
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "4XX":
+          $ref: "#/components/responses/Error"
+        "503":
+          description: "Aucune instance disponible : le client bascule sur son moteur local"
+      security:
+        - appKey: []
+        - adminToken: []
+        - adminSession: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: "object"
+              additionalProperties: true
+      parameters:
+        - name: "Idempotency-Key"
+          in: "header"
+          required: false
+          schema:
+            type: "string"
+            maxLength: 80
+  "/workshop/tasks/{task_id}/result":
+    post:
+      tags:
+        - "workshop"
+      summary: "workshop result"
+      operationId: "workshop_result_post"
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "4XX":
+          $ref: "#/components/responses/Error"
+        "503":
+          description: "Aucune instance disponible : le client bascule sur son moteur local"
+      parameters:
+        - name: "task_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+        - name: "Idempotency-Key"
+          in: "header"
+          required: false
+          schema:
+            type: "string"
+            maxLength: 80
+      security:
+        - nodeToken: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: "object"
+              additionalProperties: true
+  "/workshop/tasks/claim":
+    post:
+      tags:
+        - "workshop"
+      summary: "workshop claim"
+      operationId: "workshop_claim_post"
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "4XX":
+          $ref: "#/components/responses/Error"
+        "503":
+          description: "Aucune instance disponible : le client bascule sur son moteur local"
+      security:
+        - nodeToken: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: "object"
+              additionalProperties: true
+      parameters:
+        - name: "Idempotency-Key"
+          in: "header"
+          required: false
+          schema:
+            type: "string"
+            maxLength: 80
+components:
+  securitySchemes:
+    appKey:
+      type: "http"
+      scheme: "bearer"
+      description: "Clé technique de l'application (YGPU_API_KEY), stockée hachée, révocable ; services, modèles et limites propres."
+    adminToken:
+      type: "http"
+      scheme: "bearer"
+      description: "Jeton d'API administrateur « ygadm_… » (durée limitée, révocable)."
+    adminSession:
+      type: "apiKey"
+      in: "cookie"
+      name: "ygpu_session"
+      description: "Session du tableau de bord de l'administrateur unique."
+    nodeToken:
+      type: "http"
+      scheme: "bearer"
+      description: "Jeton de machine Workshop Cloud « ygnode_… »."
+    serviceToken:
+      type: "http"
+      scheme: "bearer"
+      description: "YGPU_SERVICE_TOKEN (Prometheus)."
+  schemas:
+    Envelope:
+      type: "object"
+      properties:
+        success:
+          type: "boolean"
+        code:
+          type: "string"
+        message:
+          type: "string"
+        data: {}
+        error:
+          type: "object"
+          nullable: true
+        request_id:
+          type: "string"
+    ValidationResult:
+      type: "object"
+      properties:
+        request_id:
+          type: "string"
+        entity_id:
+          type: "string"
+        entity_version: {}
+        analysis_status:
+          type: "string"
+          enum:
+            - "COMPLETED"
+            - "PENDING"
+            - "FAILED"
+        coherence:
+          type: "string"
+          enum:
+            - "COHERENT"
+            - "PARTIAL"
+            - "INCOHERENT"
+            - "UNKNOWN"
+        confidence:
+          type: "number"
+        status:
+          type: "string"
+          enum:
+            - "accepted"
+            - "rejected"
+            - "review_required"
+        findings:
+          type: "array"
+          items:
+            type: "object"
+            properties:
+              category:
+                type: "string"
+              severity:
+                type: "string"
+              description:
+                type: "string"
+    ChatReply:
+      type: "object"
+      properties:
+        conversation_id:
+          type: "string"
+        reply:
+          type: "string"
+        model:
+          type: "string"
+        search:
+          type: "object"
+          nullable: true
+        request_id:
+          type: "string"
+  responses:
+    Envelope:
+      description: "Succès"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Envelope"
+    Flat:
+      description: "Succès (contrat YGPUClient, objet à plat)"
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - $ref: "#/components/schemas/ValidationResult"
+              - $ref: "#/components/schemas/ChatReply"
+    Error:
+      description: "Erreur métier, authentification, droits, conflit ou limite de débit"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Envelope"

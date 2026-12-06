@@ -1,0 +1,54 @@
+{% extends "base.html" %}{% from "partials/macros.html" import csrf, secret, action %}
+{% block title %}{{ a.code }}{% endblock %}
+{% block content %}
+{% set here = url_for('dashboard.application', app_id=a.id) %}
+<div class="top"><div><h1>{{ a.name }} <span class="muted">({{ a.code }})</span> {{ a.status | status }}</h1><p>{{ a.description or 'Application OpenCore' }}</p></div>
+  <div class="row">{{ action(here, 'ping', 'Tester la connexion') }}
+  {% if a.status == 'active' %}{{ action(here, 'disable', 'Désactiver', 'btn sm danger', "Désactiver l'application ? Ses appels seront refusés.") }}{% else %}{{ action(here, 'enable', 'Réactiver', 'btn sm') }}{% endif %}</div></div>
+{% if revealed %}{{ secret(revealed, "Secret") }}{% endif %}
+{% if a.last_contact_error %}<div class="flash error">Dernier échec de communication : {{ a.last_contact_error }}</div>{% endif %}
+<div class="grid g2">
+<div class="card"><h2>Configuration</h2>
+<form method="post" class="form">{{ csrf() }}<input type="hidden" name="action" value="update"><input type="hidden" name="services_present" value="1"><input type="hidden" name="models_present" value="1"><input type="hidden" name="external_present" value="1">
+  <div class="grid g2"><label>Nom<input name="name" value="{{ a.name }}" required></label><label>URL interne<input name="internal_url" value="{{ a.internal_url }}"></label></div>
+  <div class="grid g2"><label>URL de rappel<input name="callback_url" value="{{ a.callback_url }}"></label><label>Chemin de crédit Workshop<input name="contribution_path" value="{{ a.contribution_path }}"></label></div>
+  <label>Hôtes d'images autorisés<input name="media_hosts" value="{{ (a.media_hosts or []) | join(', ') }}"></label>
+  <label>Description<textarea name="description">{{ a.description }}</textarea></label>
+  <fieldset><legend>Services</legend><div class="checks">{% for k, v in SERVICES.items() %}<label class="check"><input type="checkbox" name="services" value="{{ k }}" {{ 'checked' if k in a.services }}>{{ v }}</label>{% endfor %}</div></fieldset>
+  <fieldset><legend>Modèles accessibles (aucun coché : modèles de base et modèles spécialisés de l'application)</legend><div class="checks">{% for m in models %}<label class="check"><input type="checkbox" name="model_ids" value="{{ m.id }}" {{ 'checked' if m.id in (a.model_ids or []) }}>{{ m.name }}</label>{% endfor %}</div></fieldset>
+  <fieldset><legend>Limites</legend><div class="grid g4">{% for k, v in LIMITS.items() %}<label>{{ k }}<input type="number" min="0" name="limit_{{ k }}" value="{{ v }}"></label>{% endfor %}</div></fieldset>
+  <label class="check"><input type="checkbox" name="allow_external_nodes" value="1" {{ 'checked' if a.allow_external_nodes }}>Autoriser les machines Workshop Cloud de cette application à traiter ses conversations</label>
+  <div><button class="btn">Enregistrer</button></div></form></div>
+<div>
+<div class="card"><h2>Clés techniques</h2>
+  <table class="table"><thead><tr><th>Préfixe</th><th>Libellé</th><th>Dernier usage</th><th></th></tr></thead><tbody>
+  {% for k in keys %}<tr><td class="mono">{{ k.prefix }}…</td><td>{{ k.label }}</td><td class="small">{{ k.last_used_at | dt }}</td><td>{% if k.revoked_at %}{{ 'revoked' | status }}{% else %}{{ action(here, 'revoke_key', 'Révoquer', 'btn sm danger', 'Révoquer cette clé ? L\'application devra utiliser une nouvelle clé.', {'key_id': k.id}) }}{% endif %}</td></tr>
+  {% else %}<tr><td colspan="4" class="empty">Aucune clé.</td></tr>{% endfor %}</tbody></table>
+  <form method="post" class="row mt">{{ csrf() }}<input type="hidden" name="action" value="new_key"><input name="label" placeholder="Libellé de la clé" maxlength="80"><button class="btn sm">Nouvelle clé</button></form>
+</div>
+<div class="card"><h2>Secrets d'intégration</h2>
+  <dl class="kv small"><dt>Secret de rappel (YGPU_CALLBACK_SECRET)</dt><dd>{{ 'défini' if a.callback_secret_enc else 'non défini' }}</dd><dt>Jeton sortant (crédits, ping)</dt><dd>{{ 'défini' if a.outbound_token_enc else 'non défini' }}</dd></dl>
+  <form method="post" class="form mt">{{ csrf() }}<input type="hidden" name="action" value="secrets">
+    <label>Secret de rappel<input type="password" name="callback_secret" autocomplete="off" placeholder="laisser vide pour conserver"></label>
+    <label>Jeton de service de l'application (Bearer sortant)<input type="password" name="outbound_token" autocomplete="off" placeholder="laisser vide pour conserver"></label>
+    <div class="row"><button class="btn sm">Enregistrer (chiffré)</button></div></form>
+  <div class="mt">{{ action(here, 'generate_callback_secret', 'Générer un secret de rappel', 'btn sm ghost', 'Remplacer le secret de rappel actuel ?') }}</div>
+</div>
+</div></div>
+<div class="grid g2">
+<div class="card table-wrap"><h2>Usage (30 jours)</h2><table class="table"><thead><tr><th>Jour</th><th>Conv.</th><th>Valid.</th><th>Échecs</th><th>Repli local</th><th>Tokens</th><th>Montant</th></tr></thead><tbody>
+{% for u in usage %}<tr><td>{{ u.day.strftime('%d/%m/%Y') }}</td><td>{{ u.chat_requests }}</td><td>{{ u.validations }}</td><td>{{ u.failures }}</td><td>{{ u.local_requests }}</td><td>{{ (u.tokens_in + u.tokens_out) | num }}</td><td>{{ u.amount | fcfa }}{% if u.invoiced_at %} <span class="badge ok">facturé</span>{% endif %}</td></tr>
+{% else %}<tr><td colspan="7" class="empty">Aucun usage.</td></tr>{% endfor %}</tbody></table></div>
+<div class="card"><h2>Machines Workshop Cloud</h2>
+<table class="table"><tbody>{% for n in nodes %}<tr><td>{{ n.name }}<div class="small muted">{{ n.gpu_model }} · allocation {{ n.allocation_id or '—' }} · contributeur {{ n.contributor_ref or '—' }}</div></td><td>{{ n.status | status }}</td><td class="small">{{ n.tasks_done }} ok / {{ n.tasks_failed }} échecs</td></tr>
+{% else %}<tr><td class="empty">Aucune machine rattachée.</td></tr>{% endfor %}</tbody></table>
+<details class="mt"><summary>Rattacher une machine</summary>
+<form method="post" class="form mt">{{ csrf() }}<input type="hidden" name="action" value="enroll_node">
+<div class="grid g2"><label>Nom<input name="name" required></label><label>Modèle de GPU<input name="gpu_model"></label>
+<label>Allocation déclarée dans l'application<input name="allocation_id"></label><label>ou identifiant du contributeur<input name="contributor_ref"></label>
+<label>VRAM (Mo)<input type="number" name="vram_mb" min="0"></label></div><div><button class="btn sm">Rattacher et générer le jeton</button></div></form></details>
+</div></div>
+<div class="card table-wrap"><h2>Dernières requêtes</h2><table class="table"><thead><tr><th>Date</th><th>Type</th><th>Référence</th><th>Statut</th><th>Moteur</th><th>Latence</th><th>Tokens</th></tr></thead><tbody>
+{% for r in requests %}<tr><td class="small nowrap">{{ r.created_at | dt('%d/%m %H:%M:%S') }}</td><td>{{ r.kind }}</td><td class="mono small">{{ r.external_id }}</td><td>{{ r.status | status }}</td><td class="small">{{ r.engine or r.route }}</td><td>{{ r.latency_ms | num }} ms</td><td>{{ (r.tokens_in + r.tokens_out) | num }}</td></tr>
+{% else %}<tr><td colspan="7" class="empty">Aucune requête.</td></tr>{% endfor %}</tbody></table></div>
+{% endblock %}

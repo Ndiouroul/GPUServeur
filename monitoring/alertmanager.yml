@@ -1,0 +1,20 @@
+# Alertmanager de Y-GPU Server. Par défaut, les e-mails d'alerte sont envoyés par le worker (ALERT_EMAIL_CHANNEL=app)
+# et Alertmanager ne fait que regrouper. Pour lui confier les e-mails : renseigner le récepteur « email »
+# ci-dessous (ce fichier n'accepte pas de variables d'environnement : ne pas le versionner une fois rempli),
+# le désigner comme « receiver » et passer YGPU_ALERT_EMAIL_CHANNEL=alertmanager.
+route:
+  receiver: "null"
+  group_by: [alertname, gpu, instance]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 6h
+receivers:
+  - name: "null"
+  # - name: email
+  #   email_configs:
+  #     - to: admin@example.org
+  #       from: ygpu@example.org
+  #       smarthost: smtp.example.org:587
+  #       auth_username: ygpu@example.org
+  #       auth_password: "…"
+  #       send_resolved: true

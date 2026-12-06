@@ -1,0 +1,18 @@
+{% extends "base.html" %}{% from "partials/macros.html" import csrf %}
+{% block title %}Workshop Cloud{% endblock %}
+{% block content %}
+<div class="top"><div><h1>Workshop Cloud</h1><p>Machines contributrices rattachées aux applications : elles traitent uniquement les conversations de leur application (si celle-ci l'autorise) ; le temps est mesuré par le serveur et rémunéré à {{ rate.rate_per_gpu_hour | fcfa }} / heure GPU.</p></div></div>
+<div class="card table-wrap"><h2>Machines</h2><table class="table"><thead><tr><th>Machine</th><th>Application</th><th>Allocation / contributeur</th><th>GPU</th><th>Statut</th><th>Vue</th><th>Tâches</th><th></th></tr></thead><tbody>
+{% for n in nodes %}<tr><td>{{ n.name }}<div class="small muted mono">{{ n.prefix }}…</div></td><td>{{ apps[n.app_id].code if n.app_id in apps else '—' }}</td><td class="small">{{ n.allocation_id or '—' }} / {{ n.contributor_ref or '—' }}</td><td class="small">{{ n.gpu_model }} {{ n.vram_mb | mb if n.vram_mb else '' }}</td>
+<td>{{ n.status | status }}{% if n.status == 'active' and n.last_seen_at and n.last_seen_at >= online %} <span class="badge ok">en ligne</span>{% endif %}</td><td class="small">{{ n.last_seen_at | dt('%d/%m %H:%M') }}</td><td>{{ n.tasks_done }} ok / {{ n.tasks_failed }} échecs</td>
+<td class="nowrap">{% if n.status != 'revoked' %}<form method="post" class="inline">{{ csrf() }}<input type="hidden" name="node_id" value="{{ n.id }}">{% if n.status == 'active' %}<input type="hidden" name="status" value="paused"><button class="btn sm ghost">Suspendre</button>{% else %}<input type="hidden" name="status" value="active"><button class="btn sm">Réactiver</button>{% endif %}</form>
+<form method="post" class="inline" data-confirm="Révoquer définitivement le jeton de cette machine ?">{{ csrf() }}<input type="hidden" name="node_id" value="{{ n.id }}"><input type="hidden" name="status" value="revoked"><button class="btn sm danger">Révoquer</button></form>{% endif %}</td></tr>
+{% else %}<tr><td colspan="8" class="empty">Aucune machine. Le rattachement se fait depuis la fiche d'une application (ou par l'API <code>POST /api/v1/workshop/nodes</code>).</td></tr>{% endfor %}</tbody></table></div>
+<div class="card table-wrap"><h2>Contributions</h2><table class="table"><thead><tr><th>Date</th><th>Référence</th><th>Application</th><th>Temps GPU</th><th>Montant</th><th>Statut</th><th>Tentatives</th></tr></thead><tbody>
+{% for c in contributions %}<tr><td class="small nowrap">{{ c.created_at | dt('%d/%m %H:%M') }}</td><td class="mono small">{{ c.reference }}</td><td>{{ apps[c.app_id].code if c.app_id in apps else '—' }}</td><td>{{ (c.gpu_ms / 1000) | num(1) }} s</td><td>{{ c.amount | fcfa }}</td><td>{{ c.status | status }}{% if c.error %}<div class="small muted">{{ c.error }}</div>{% endif %}</td><td>{{ c.attempts }}</td></tr>
+{% else %}<tr><td colspan="7" class="empty">Aucune contribution.</td></tr>{% endfor %}</tbody></table></div>
+<div class="card"><h2>Protocole d'une machine</h2><ol class="small">
+<li><code>POST /api/v1/workshop/tasks/claim</code> (Bearer <code>ygnode_…</code>) : attente courte, renvoie <code>{task_id, messages, max_tokens, temperature, deadline_seconds}</code> ou rien.</li>
+<li>Calcul local, puis <code>POST /api/v1/workshop/tasks/&lt;task_id&gt;/result</code> avec <code>{text, tokens_in, tokens_out}</code>.</li>
+<li><code>POST /api/v1/workshop/heartbeat</code> toutes les minutes. La rémunération est créditée à l'application, qui la reverse à son utilisateur.</li></ol></div>
+{% endblock %}
