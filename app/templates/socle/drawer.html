@@ -1,0 +1,12 @@
+{# Fenêtres modales communes (socle) : `drawer_button` ouvre, `drawer` contient le formulaire (en fin de page).
+   Script : static/js/drawer.js ; style : static/css/drawer.css. #}
+{% macro drawer_button(id, label, icon='fa-plus', cls='btn') -%}
+  <a class="{{ cls }}" href="#{{ id }}" data-drawer-open="{{ id }}" aria-haspopup="dialog"><i class="fa-solid {{ icon }}"></i> {{ label }}</a>
+{%- endmacro %}
+{% macro drawer(id, title, icon='fa-plus', hint='') %}
+<dialog class="drawer" id="{{ id }}" aria-labelledby="{{ id }}-title">
+  <div class="drawer-head"><h2 id="{{ id }}-title"><i class="fa-solid {{ icon }}"></i> {{ title }}</h2>
+    <a class="drawer-close" href="#" data-drawer-close aria-label="Fermer"><i class="fa-solid fa-xmark"></i></a></div>
+  <div class="drawer-body">{% if hint %}<p class="drawer-hint">{{ hint }}</p>{% endif %}{{ caller() }}</div>
+</dialog>
+{% endmacro %}

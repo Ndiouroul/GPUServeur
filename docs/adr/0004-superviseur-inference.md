@@ -30,3 +30,22 @@ précise pas son interface. L'hôte actuel n'a ni GPU ni binaire RustingStrata.
   module dans `engines/`.
 - La validation réelle de l'inférence attend le dépôt du binaire et un GPU. Les chemins sans GPU (moteur local,
   503 et repli des clients) sont testés.
+
+
+## Révision du 2026-12-06 : interface réelle de RustingStrata, GPU obligatoire
+
+- **Interface réelle** (dépôt RustingStudio/RustingStrata, version 1.5.2) : `rustingstrata serve --model F --addr
+  hôte:port --ctx N --parallel N --alias NOM --no-webui --gpu --backend cuda --vram-margin MO [--mmproj F]`.
+  `/health` renvoie 503 pendant le chargement. La clé d'accès de chaque instance (`STRATA_API_KEY`, dérivée du
+  secret du serveur, jamais stockée) passe par l'environnement et protège `/v1/*` sur le réseau interne.
+- **Jamais d'inférence sur le CPU** (exigence du propriétaire). RustingStrata place sur le CPU les experts qui ne
+  tiennent pas en VRAM, et il n'a pas d'option pour l'interdire. Y-GPU l'empêche donc lui-même :
+  - l'instance est toujours lancée en `--gpu --backend cuda`, donc jamais de repli Vulkan vers le GPU intégré ;
+  - l'admission refuse le démarrage sans GPU NVIDIA ;
+  - elle le refuse aussi si poids + cache KV + tampons + marge dépassent la VRAM libre ;
+  - les options CPU (`--fast-cpu`, `--prefill-cpu`, `--cpu-frac`, `--host-share`, `--arena`, `--no-fused`,
+    `--threads`, `--backend`) sont refusées dans `STRATA_ARGS` ;
+  - les paramètres `gpu_layers` et `threads` sont supprimés.
+- **Image** `dockerfiles/Dockerfile.inference` : base `nvidia/cuda` avec NVRTC 12, qui sert à compiler les noyaux
+  au premier lancement. Le service a `gpus: all` et demande sur l'hôte le pilote NVIDIA et
+  `nvidia-container-toolkit`.

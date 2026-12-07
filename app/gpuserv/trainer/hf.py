@@ -131,7 +131,7 @@ def train(job, task, work):
     Session.commit()
 
     dtype = _dtype(p["precision"], device)
-    kwargs = {"torch_dtype": dtype}
+    kwargs = {"dtype": dtype}
     if job.method == "qlora":
         if device != "cuda":
             raise RuntimeError("QLoRA nécessite un GPU CUDA.")
@@ -206,7 +206,7 @@ def train(job, task, work):
         trainer.model.save_pretrained(adapter_dir)
         del model, trainer
         from peft import PeftModel
-        base_model = AutoModelForCausalLM.from_pretrained(base_dir, torch_dtype=_dtype(p["precision"], "cuda"
+        base_model = AutoModelForCausalLM.from_pretrained(base_dir, dtype=_dtype(p["precision"], "cuda"
                                                           if device == "cuda" else "cpu"))
         merged = PeftModel.from_pretrained(base_model, adapter_dir).merge_and_unload()
         merged.save_pretrained(final_dir, safe_serialization=True)
@@ -269,7 +269,7 @@ def _eval_version(v, rows, work, name, device, max_len):
     tok = AutoTokenizer.from_pretrained(d)
     if tok.pad_token_id is None:
         tok.pad_token = tok.eos_token
-    model = AutoModelForCausalLM.from_pretrained(d, torch_dtype=torch.float32 if device == "cpu" else torch.bfloat16)
+    model = AutoModelForCausalLM.from_pretrained(d, dtype=torch.float32 if device == "cpu" else torch.bfloat16)
     model.to(device)
     loss = _loss(model, tok, rows[:200], max_len, device)
     rate, n, samples = _functional(model, tok, rows, device)

@@ -5,27 +5,38 @@
 <title>{% block title %}Console{% endblock %} — Y-GPU Server</title>
 <link rel="icon" href="{{ url_for('static', filename='img/favicon.svg') }}" type="image/svg+xml">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/drawer.css') }}">
 <script src="{{ url_for('static', filename='js/app.js') }}" defer></script>
+<script src="{{ url_for('static', filename='js/ajax-forms.js') }}" data-alert="flash" defer></script>
+<script src="{{ url_for('static', filename='js/password-toggle.js') }}" defer></script>
+<script src="{{ url_for('static', filename='js/drawer.js') }}" defer></script>
+<script src="{{ url_for('static', filename='js/invoice.js') }}" defer></script>
+<script src="{{ url_for('static', filename='js/territory.js') }}" defer></script>
 </head>
 <body{% block body_attrs %}{% endblock %}>
 {% set nav = [
-  ('dashboard.home', 'Dashboard', ['dashboard.home']),
   ('dashboard.applications', 'Applications', ['dashboard.applications', 'dashboard.application']),
-  ('dashboard.models', 'Model Library', ['dashboard.models', 'dashboard.model']),
   ('dashboard.datasets_page', 'Datasets', ['dashboard.datasets_page', 'dashboard.dataset']),
-  ('dashboard.trainings', 'Training Studio', ['dashboard.trainings', 'dashboard.training_job']),
-  ('dashboard.inference_page', 'Inference Manager', ['dashboard.inference_page', 'dashboard.instance']),
   ('dashboard.gpu', 'GPU Monitor', ['dashboard.gpu']),
+  ('dashboard.inference_page', 'Inference Manager', ['dashboard.inference_page', 'dashboard.instance']),
   ('dashboard.logs', 'Logs & History', ['dashboard.logs']),
+  ('dashboard.models', 'Model Library', ['dashboard.models', 'dashboard.model']),
+  ('dashboard.home', 'Tableau de bord', ['dashboard.home']),
+  ('dashboard.trainings', 'Training Studio', ['dashboard.trainings', 'dashboard.training_job']),
   ('sep', 'Gestion', []),
-  ('dashboard.workshop_page', 'Workshop Cloud', ['dashboard.workshop_page']),
   ('dashboard.accounting', 'Comptabilité', ['dashboard.accounting']),
-  ('dashboard.backups_page', 'Sauvegardes', ['dashboard.backups_page']),
+  ('auth.account', 'Compte et jetons', ['auth.account']),
+  ('dashboard.workshop_page', 'Ordinateurs internes', ['dashboard.workshop_page']),
   ('dashboard.settings_page', 'Paramètres', ['dashboard.settings_page']),
-  ('auth.account', 'Compte et jetons', ['auth.account'])] %}
+  ('dashboard.backups_page', 'Sauvegardes', ['dashboard.backups_page'])] %}
 <div class="layout">
   <aside class="side">
-    <div class="brand"><img src="{{ url_for('static', filename='img/logo-y.svg') }}" alt=""><div>Y-GPU Server<small>OpenCore · centre IA</small></div></div>
+    <div class="side-head">
+      <div class="brand"><img src="{{ url_for('static', filename='img/logo-y.svg') }}" alt=""><div>Y-GPU Server<small>OpenCore · centre IA</small></div></div>
+      <button class="menu-toggle" id="nav-toggle" type="button" aria-label="Ouvrir le menu" aria-expanded="false" aria-controls="side-menu"><span></span><span></span><span></span></button>
+    </div>
+    {# Sur mobile, la navigation et la déconnexion passent derrière le bouton de menu. #}
+    <div class="side-menu" id="side-menu">
     <nav class="nav">
       {% for ep, label, eps in nav %}
         {% if ep == 'sep' %}<div class="sep">{{ label }}</div>
@@ -34,6 +45,7 @@
     </nav>
     <form method="post" action="{{ url_for('auth.logout') }}" class="mt"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <button class="btn ghost sm">Se déconnecter ({{ g.admin.username }})</button></form>
+    </div>
   </aside>
   <main class="main">
     {% with messages = get_flashed_messages(with_categories=true) %}{% for cat, msg in messages %}<div class="flash {{ cat }}">{{ msg }}</div>{% endfor %}{% endwith %}

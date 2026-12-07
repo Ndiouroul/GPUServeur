@@ -8,7 +8,7 @@ from sqlalchemy import select
 from ..db import Session
 from ..models import AccessLog, EventLog
 from ..utils import utcnow
-from . import (alerts, backups, billing, inference, resources, settings, tasks, training, workshop)
+from . import (alerts, backups, billing, inference, provision, resources, settings, tasks, training, workshop)
 from .common import claim_job, finish_job
 
 log = logging.getLogger("gpuserv.jobs")
@@ -40,9 +40,11 @@ def tick():
     if _every("sample", int(a["sample_seconds"])):
         _step(report, "sample", lambda: resources.sample("worker") and 1)
     _step(report, "callbacks", inference.send_callbacks)
-    _step(report, "contributions", workshop.push_contributions)
+    _step(report, "offloaded", workshop.offload_validations)  # file du serveur trop longue → machines internes
     _step(report, "workshop_expired", workshop.expire_claims)
     _step(report, "training_admitted", training.schedule)
+    if _every("cons_plan", 60):
+        _step(report, "cons_plan", provision.ensure)
     _step(report, "tasks_requeued", tasks.requeue_stale)
     if _every("alerts", 30):
         _step(report, "alerts", alerts.evaluate)

@@ -1,7 +1,8 @@
 {% extends "base.html" %}{% from "partials/macros.html" import csrf %}
+{% from "socle/drawer.html" import drawer, drawer_button %}
 {% block title %}Model Library{% endblock %}
 {% block content %}
-<div class="top"><div><h1>Model Library</h1><p>Modèles de base, modèles entraînés, checkpoints, adaptateurs et formats prêts pour l'inférence — versionnés, avec empreintes.</p></div></div>
+<div class="top"><div><h1>Model Library</h1><p>Modèles de base, modèles entraînés, checkpoints, adaptateurs et formats prêts pour l'inférence — versionnés, avec empreintes.</p></div>{{ drawer_button('d-modele', 'Ajouter un modèle', 'fa-cube', 'btn') }}</div>
 <form class="card row wrap" method="get">
   <label>Famille<select name="family"><option value="">Toutes</option>{% for k, v in FAMILIES.items() %}<option value="{{ k }}" {{ 'selected' if request.args.get('family') == k }}>{{ v }}</option>{% endfor %}</select></label>
   <label>Type<select name="kind"><option value="">Tous</option>{% for k, v in KINDS.items() %}<option value="{{ k }}" {{ 'selected' if request.args.get('kind') == k }}>{{ v }}</option>{% endfor %}</select></label>
@@ -18,14 +19,17 @@
   {% if results is not none %}<table class="table mt"><tbody>{% for r in results %}<tr><td class="mono small">{{ r.id }}</td><td class="small muted nowrap">{{ r.downloads | num }} ↓ · {{ r.likes | num }} ♥</td><td><button type="button" class="btn sm ghost" data-fill="#hf_repo" data-value="{{ r.id }}">Choisir</button></td></tr>
   {% else %}<tr><td class="empty">Aucun résultat.</td></tr>{% endfor %}</tbody></table>{% endif %}
 </div>
-<div class="card"><h2>Ajouter un modèle</h2>
-<form method="post" class="form">{{ csrf() }}
+
+</div>
+{% call drawer('d-modele', 'Ajouter un modèle', 'fa-cube', '') %}
+  
+<form method="post" class="form" data-ajax>{{ csrf() }}
   <label>Dépôt Hugging Face<input id="hf_repo" name="hf_repo" placeholder="organisation/modele" required></label>
   <div class="grid g2"><label>Nom affiché<input name="name"></label><label>Révision<input name="revision" value="main"></label>
   <label>Famille<select name="family">{% for k, v in FAMILIES.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
   <label>Type<select name="kind">{% for k, v in KINDS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
   <label>Réservé à l'application<select name="app_code"><option value="">— toutes —</option>{% for c in codes %}<option>{{ c }}</option>{% endfor %}</select></label></div>
   <p class="small muted">La fiche (licence, architecture, taille, fichiers GGUF / MMProj, compatibilité) est lue sur Hugging Face ; le téléchargement se lance ensuite depuis la fiche du modèle.</p>
-  <div><button class="btn">Ajouter</button></div></form></div>
-</div>
+  <div><button class="btn">Ajouter</button></div></form>
+{% endcall %}
 {% endblock %}

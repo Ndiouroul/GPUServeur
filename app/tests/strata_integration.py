@@ -59,9 +59,41 @@ with app.app_context():
     Session.commit()
     check(library.file_of(v, "gguf") and library.file_of(v, "mmproj"), "version GGUF + MMProj enregistrée")
     ids = {}
+    from gpuserv.services import resources
+    from gpuserv.utils import DomainError
+    # Sans GPU : démarrage refusé (jamais d'inférence sur le CPU).
+    cpu_inst = instances.create({"name": "strata-sans-gpu", "kind": "conversation", "engine": "rustingstrata",
+                                 "model_version_id": v.id, "ctx": "2048"})
+    try:
+        instances.start(cpu_inst)
+        refused = False
+    except DomainError as exc:
+        refused = "CPU" in str(exc)
+    check(refused, "démarrage refusé sans GPU NVIDIA (aucune inférence sur le CPU)")
+    # Modèle trop gros pour la VRAM : refusé aussi (RustingStrata placerait des experts sur le CPU).
+    real_avail, real_probe = resources.vram_available, resources.probe_gpus
+    resources.vram_available = lambda **_kw: 600
+    try:
+        instances.start(cpu_inst)
+        refused = False
+    except DomainError as exc:
+        refused = "VRAM" in str(exc)
+    check(refused, "démarrage refusé quand le modèle ne tient pas entièrement en VRAM")
+    Session.delete(cpu_inst)
+    Session.commit()
+    # GPU simulé (12 Go, RTX 3060) pour la suite : le faux binaire ne calcule rien.
+    resources.vram_available = lambda **_kw: 12288
+    resources.probe_gpus = lambda: [{"index": 0, "name": "RTX 3060 (simulée)", "mem_total_mb": 12288}]
+    from gpuserv.engines import rustingstrata as _rs
+    try:
+        _rs.build_command("/bin/x", "serve --model {model} --fast-cpu {device}", "/m.gguf", 1, {})
+        refused = False
+    except ValueError:
+        refused = True
+    check(refused, "gabarit STRATA_ARGS avec option CPU refusé")
     for kind in ("conversation", "validation"):
         inst = instances.create({"name": f"strata-{kind}", "kind": kind, "engine": "rustingstrata",
-                                 "model_version_id": v.id, "gpu_layers": "0", "ctx": "2048"})
+                                 "model_version_id": v.id, "ctx": "2048"})
         instances.start(inst)
         Session.commit()
         ids[kind] = inst.id
@@ -75,14 +107,23 @@ with app.app_context():
         time.sleep(0.5)
     check(all(s == "running" for s in states.values()), f"instances séparées lancées par le superviseur {states}")
     inst = Session.get(Instance, ids["validation"])
-    check(inst.stats.get("served_model") == "qwen-vl-q4.gguf", f"modèle servi relevé via /v1/models ({inst.stats})")
+    check(inst.stats.get("served_model") == "strata-validation",
+          f"modèle servi (alias) relevé via /v1/models ({inst.stats})")
     proc = supervisor.PROCS[inst.id]["proc"]
     check("--mmproj" in proc.args, "MMProj transmis à l'instance de validation")
+    check(proc.args[1] == "serve" and "--addr" in proc.args and "--gpu" in proc.args
+          and proc.args[proc.args.index("--backend") + 1] == "cuda" and "--no-webui" in proc.args
+          and not any(a in proc.args for a in ("--fast-cpu", "--prefill-cpu", "--threads")),
+          f"ligne de commande `rustingstrata serve --gpu --backend cuda`, sans option CPU ({proc.args[1:]})")
+    from gpuserv.security import instance_key
+    check(instance_key(inst.id) not in " ".join(proc.args), "clé d'instance absente de la ligne de commande")
+    import requests as _rq
+    check(_rq.get(inst.endpoint + "/v1/models", timeout=3).status_code == 401, "instance protégée par sa clé")
 
 H = {"Authorization": f"Bearer {KEY}"}
 r = c.post("/api/v1/conversations", json={"conversation_id": "cv-strata", "user": "u1"}, headers=H)
 r = c.post("/api/v1/conversations/cv-strata/messages", json={"message": "Bonjour", "content": "Bonjour"}, headers=H)
-check(r.status_code == 200 and "qwen-vl-q4.gguf" in (r.json or {}).get("reply", ""),
+check(r.status_code == 200 and "strata-conversation" in (r.json or {}).get("reply", ""),
       f"conversation servie par RustingStrata ({r.status_code} {str(r.json)[:120]})")
 payload = {"request_id": "strata-v1", "entity": {"type": "product", "id": "p1", "version": 1,
                                                  "description": "Plat de riz au poisson", "images": [],

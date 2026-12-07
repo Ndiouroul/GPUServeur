@@ -1,0 +1,15 @@
+{# Champs région → département → commune (référentiel socle/senegal.py, codes partagés avec Y-Transit).
+   options = senegal.as_options() ; prefix permet plusieurs groupes sur une page. #}
+{% macro territory_fields(options, region='', department='', commune='', prefix='', required=True) %}
+<div class="grid g3" data-territory-group>
+  <div class="field"><label for="{{ prefix }}t-region">Région{{ ' *' if required }}</label>
+    <select id="{{ prefix }}t-region" name="{{ prefix }}region" data-territory="region" {{ 'required' if required }}><option value="">— choisir —</option>
+      {% for r, deps in options %}<option value="{{ r }}" {{ 'selected' if r == region }}>{{ r }}</option>{% endfor %}</select></div>
+  <div class="field"><label for="{{ prefix }}t-dep">Département{{ ' *' if required }}</label>
+    <select id="{{ prefix }}t-dep" name="{{ prefix }}department" data-territory="department" {{ 'required' if required }}><option value="">— choisir —</option>
+      {% for r, deps in options %}<optgroup label="{{ r }}">{% for d, items in deps %}<option value="{{ d }}" data-region="{{ r }}" {{ 'selected' if d == department }}>{{ d }}</option>{% endfor %}</optgroup>{% endfor %}</select></div>
+  <div class="field"><label for="{{ prefix }}t-com">Commune{{ ' *' if required }}</label>
+    <select id="{{ prefix }}t-com" name="{{ prefix }}commune_code" data-territory="commune" {{ 'required' if required }}><option value="">— choisir —</option>
+      {% for r, deps in options %}{% for d, items in deps %}<optgroup label="{{ d }}">{% for n, code in items %}<option value="{{ code }}" data-department="{{ d }}" {{ 'selected' if code == commune }}>{{ n }}</option>{% endfor %}</optgroup>{% endfor %}{% endfor %}</select></div>
+</div>
+{% endmacro %}

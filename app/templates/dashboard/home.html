@@ -1,8 +1,8 @@
 {% extends "base.html" %}{% from "partials/macros.html" import bar %}
-{% block title %}Dashboard{% endblock %}
+{% block title %}Tableau de bord{% endblock %}
 {% block body_attrs %} data-live="{{ url_for('dashboard.state_json') }}"{% endblock %}
 {% block content %}
-<div class="top"><div><h1>Dashboard</h1><p>État global du centre IA — mesures du <span data-k="sampled">{{ ov.sampled_at | dt('%d/%m %H:%M:%S') }}</span>, rafraîchies toutes les 5 s.</p></div></div>
+<div class="top"><div><h1>Tableau de bord</h1><p>État global du centre IA — mesures du <span data-k="sampled">{{ ov.sampled_at | dt('%d/%m %H:%M:%S') }}</span>, rafraîchies toutes les 5 s.</p></div></div>
 {% set vpct = (100 * ov.vram_used_mb / ov.vram_total_mb) if ov.vram_total_mb else 0 %}
 <div class="grid g4">
   <div class="stat info"><b><span data-k="vram_used">{{ ov.vram_used_mb | mb }}</span> / <span data-k="vram_total">{{ ov.vram_total_mb | mb }}</span></b><span>VRAM utilisée{% if not ov.gpus %} — aucun GPU détecté{% endif %}</span>{{ bar(vpct, 'data-bar="vram"') }}</div>
@@ -24,7 +24,7 @@
   <div class="card"><h3>Instances d'inférence</h3>
     <table class="table"><tbody>{% for i in inst %}<tr><td><a href="{{ url_for('dashboard.instance', instance_id=i.id) }}">{{ i.name }}</a><div class="small muted">{{ i.kind }} · {{ i.engine }} · {{ (i.app_codes | join(', ')) or 'partagée' }}</div></td><td class="right">{{ i.status | status }}</td></tr>
     {% else %}<tr><td class="empty">Aucune instance. <a href="{{ url_for('dashboard.inference_page') }}">En créer une</a>.</td></tr>{% endfor %}</tbody></table>
-    <dl class="kv small mt"><dt>Validations en file</dt><dd>{{ status.queued_validations }}</dd><dt>File Workshop Cloud</dt><dd>{{ status.workshop_queue }}</dd>
+    <dl class="kv small mt"><dt>Validations en file</dt><dd>{{ status.queued_validations }}</dd><dt>Confiées aux ordinateurs internes</dt><dd>{{ status.workshop_queue }}</dd>
       <dt>24 h : réussies / échouées</dt><dd>{{ status.last_24h.completed }} / {{ status.last_24h.failed }}</dd></dl>
   </div>
   <div class="card"><h3>Processus</h3>

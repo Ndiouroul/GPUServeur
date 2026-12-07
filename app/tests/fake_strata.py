@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Faux binaire RustingStrata pour les tests (aucun modèle réel) : même ligne de commande, API compatible OpenAI.
+"""Faux binaire RustingStrata pour les tests (aucun modèle réel) : même ligne de commande que
+`rustingstrata serve` (--model, --addr hôte:port, --alias, --mmproj), même clé d'accès (STRATA_API_KEY → en-tête
+Authorization: Bearer), API compatible OpenAI.
 
 Sert GET /v1/models (identifiant = nom du fichier GGUF) et POST /v1/chat/completions ; pas de /health, pour
 vérifier le repli du contrôle de santé sur /v1/models. Une requête d'analyse (« Réponds UNIQUEMENT par un objet
@@ -11,12 +13,15 @@ import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 p = argparse.ArgumentParser()
+p.add_argument("command", choices=["serve"])
 p.add_argument("--model", required=True)
-p.add_argument("--host", default="127.0.0.1")
-p.add_argument("--port", type=int, required=True)
+p.add_argument("--addr", required=True)
+p.add_argument("--alias", default="")
 p.add_argument("--mmproj", default="")
 args, _ = p.parse_known_args()
-MODEL_ID = os.path.basename(args.model)
+HOST, PORT = args.addr.rsplit(":", 1)
+MODEL_ID = args.alias or os.path.basename(args.model)
+API_KEY = os.environ.get("STRATA_API_KEY", "")
 
 
 class H(BaseHTTPRequestHandler):
@@ -31,12 +36,22 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _authorized(self):
+        if API_KEY and self.headers.get("Authorization") != f"Bearer {API_KEY}":
+            self._send(401, {"error": "missing or wrong api key"})
+            return False
+        return True
+
     def do_GET(self):
+        if not self._authorized():
+            return
         if self.path == "/v1/models":
             return self._send(200, {"object": "list", "data": [{"id": MODEL_ID, "object": "model"}]})
         self._send(404, {"error": "not found"})
 
     def do_POST(self):
+        if not self._authorized():
+            return
         if self.path != "/v1/chat/completions":
             return self._send(404, {"error": "not found"})
         req = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
@@ -62,4 +77,4 @@ class H(BaseHTTPRequestHandler):
                          "usage": {"prompt_tokens": 12, "completion_tokens": 7, "total_tokens": 19}})
 
 
-ThreadingHTTPServer((args.host, args.port), H).serve_forever()
+ThreadingHTTPServer((HOST, int(PORT)), H).serve_forever()

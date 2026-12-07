@@ -13,9 +13,11 @@ DEFAULTS = {
     # Facturation à l'usage des projets (readme_cons §5.1) : les échecs et le moteur de repli ne sont jamais facturés.
     "pricing": {"chat_per_1k_tokens": 5.0, "validation_per_request": 25.0, "validation_per_image": 10.0,
                 "currency": "XOF"},
-    # Workshop Cloud : rémunération des machines contributrices, au temps mesuré par le serveur.
-    "workshop": {"rate_per_gpu_hour": 300.0, "max_task_seconds": 120, "claim_wait_seconds": 20,
-                 "chat_wait_seconds": 45},
+    # Machines internes (application desktop sur les ordinateurs de l'entreprise) : renfort du serveur vast.ai.
+    # Une validation part vers une machine quand la file du serveur dépasse `overflow_queue` demandes, ou quand
+    # elle attend depuis plus de `overflow_wait_seconds` ; sans réponse en `max_task_seconds`, elle revient au serveur.
+    "workshop": {"overflow_queue": 3, "overflow_wait_seconds": 20, "max_task_seconds": 180,
+                 "claim_wait_seconds": 20, "chat_wait_seconds": 45, "online_seconds": 90},
     # Alertes (§19.2) : seuils configurables, une situation persistante n'envoie pas un e-mail à chaque collecte.
     "alerts": {"gpu_util_warning": 85, "gpu_util_critical": 95, "vram_warning": 85, "vram_critical": 95,
                "temp_warning": 80, "temp_critical": 87, "queue_warning": 50, "queue_critical": 200,
@@ -25,13 +27,27 @@ DEFAULTS = {
     "inference": {"chat_max_tokens": 1024, "chat_temperature": 0.4, "chat_timeout_seconds": 60,
                   "validation_sync_wait_seconds": 20, "validation_timeout_seconds": 120, "max_attempts": 3,
                   "payload_retention_days": 7, "callback_max_attempts": 8, "max_images": 8, "max_image_mb": 8,
-                  "slot_wait_seconds": 10, "health_interval_seconds": 15, "max_restarts": 5},
+                  "slot_wait_seconds": 10, "health_interval_seconds": 15, "max_restarts": 5,
+                  # Politique CPU (README §6.4) : GPU par défaut. `cpu_offload` laisse RustingStrata placer en
+                  # mémoire vive ce qui ne tient pas en VRAM (experts MoE), sous contrôle de la mémoire vive ;
+                  # `gpu_required` interdit l'inférence entièrement sur CPU (--fast-cpu) tant qu'il vaut vrai.
+                  "gpu_required": True, "cpu_offload": True, "min_gpu_share": 0.5},
     # Ressources (§9) : marges de sécurité, priorités (1 conversation, 2 validation, 3 entraînement).
     "resources": {"vram_reserve_mb": 1024, "ram_reserve_mb": 2048, "defer_training_if_validation_queue": 20,
                   "max_concurrent_training": 1},
     "training": {"default_split": [0.9, 0.05, 0.05], "max_rows": 2000000, "max_text_chars": 32000,
                  "stalled_minutes": 30},
     "backups": {"hour": 2, "retention_days": 14, "verify": True},
+    # Plan des modèles Cons (provision.py) : une instance de validation multimodale partagée (Qwen3.5-4B + MMProj)
+    # pour toutes les applications, et un modèle de conversation Qwen3.5-0.8B propre à chaque application
+    # conversationnelle (spécialisable par entraînement complet). Fichiers : motifs séparés par des espaces.
+    "cons": {"enabled": True, "auto_start": True,
+             "validation_repo": "unsloth/Qwen3.5-4B-GGUF", "validation_files": "Qwen3.5-4B-Q8_0.gguf mmproj-F16.gguf",
+             "conversation_repo": "unsloth/Qwen3.5-0.8B-GGUF", "conversation_files": "Qwen3.5-0.8B-Q8_0.gguf",
+             "training_repo": "Qwen/Qwen3.5-0.8B",
+             "conversation_apps": "efood eshops emotors etune",
+             "validation_apps": "efood eshops emotors etune etransit daraji",
+             "validation_ctx": 8192, "conversation_ctx": 8192},
 }
 
 

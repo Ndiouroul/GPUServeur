@@ -370,9 +370,16 @@ L'architecture doit rester modulaire afin de permettre le remplacement ou l'ajou
 
 **Mise en œuvre :**
 
-- **Binaire :** il est fourni par l'hôte dans `RUSTINGSTRATA_DIR`, monté en lecture seule dans le conteneur `inference`. La ligne de commande se règle par `YGPU_STRATA_ARGS`.
+- **Inférence exclusivement sur GPU :** aucune inférence ne s'exécute jamais sur le CPU.
+  - Les instances sont lancées en `rustingstrata serve --gpu --backend cuda`.
+  - Le démarrage est refusé sans GPU NVIDIA visible.
+  - Il est aussi refusé quand le modèle (poids, cache KV, tampons et marge) ne tient pas entièrement en VRAM. Sinon, RustingStrata placerait des experts sur le CPU.
+  - Les options CPU sont interdites dans `YGPU_STRATA_ARGS`.
+  - Le moteur `local` n'exécute aucun modèle : ce sont des règles de repli qui renvoient au mieux vers une revue humaine.
+- **Binaire :** c'est la version Linux officielle (dépôt RustingStudio/RustingStrata), téléchargée dans `RUSTINGSTRATA_DIR` (`inference/bin`) avec vérification de son empreinte SHA-256. Il est monté en lecture seule dans le conteneur `inference`, construit sur l'image `nvidia/cuda` avec NVRTC (`dockerfiles/Dockerfile.inference`, `gpus: all`). Sur l'hôte, il faut le pilote NVIDIA et `nvidia-container-toolkit`.
+- **Clé d'instance :** chaque instance exige une clé (`STRATA_API_KEY`). Elle est dérivée du secret du serveur, jamais stockée, et passe par l'environnement plutôt que par la ligne de commande. Seul Y-GPU peut donc appeler une instance sur le réseau interne.
 - **Superviseur (`supervisor.py`) :** il démarre et arrête les instances, c'est-à-dire le chargement et le déchargement des modèles. Il contrôle leur santé par `/health` ou, à défaut, `/v1/models`. Il relève l'identifiant exact du modèle servi (`/v1/models`) et l'utilise dans les requêtes `/v1/chat/completions`. Il redémarre une instance défaillante, dans une limite donnée.
-- **Admission VRAM :** chaque démarrage est refusé si l'estimation (poids et cache KV) dépasse la VRAM disponible.
+- **Admission VRAM :** chaque démarrage est refusé si l'estimation (poids, cache KV, tampons et marge) dépasse la VRAM disponible.
 - **Sélection :** le choix de l'instance tient compte de la tâche (conversation ou validation), de l'application et de la priorité.
 - **Séparation des instances :** chaque instance a un type, `conversation` ou `validation`, avec ses propres paramètres et sa propre réservation de VRAM.
 - **Modularité :** les moteurs se trouvent dans `app/gpuserv/engines/`. Un autre moteur s'ajoute par un module de même interface (`chat`, `health`, `models`), sans changement des API exposées aux projets.
@@ -1204,3 +1211,25 @@ L'architecture doit rester modulaire afin de permettre le remplacement ou l'ajou
 **L'administrateur doit pouvoir détecter les problèmes de ressources avant qu'ils ne deviennent des interruptions de service.**
 
 **Y-GPU Server n'est donc pas simplement un serveur GPU hébergeant des modèles. C'est la plateforme centrale de fabrication, de gestion et de distribution des capacités d'intelligence artificielle d'OpenCore.**
+
+# Annexe — Pile de données et préparation de la version 2
+
+*Ajoutée le 2026-12-06. Règles communes : `readme_cons.md` §35.*
+
+- **PostgreSQL** : la source de vérité (applications clientes, modèles, versions, instances, tâches, journaux), avec une base comptable séparée.
+- **SeaweedFS**, bucket `ygpu-files` : tous les fichiers (modèles GGUF et MMProj, poids d'entraînement, jeux de données, paquets exportés, sauvegardes). Toujours actif : `YGPU_STORAGE_BACKEND=s3` par défaut.
+  - Pour servir un modèle, RustingStrata a besoin d'un fichier local. Le superviseur copie donc le GGUF dans le cache du conteneur (`MODEL_CACHE_PATH`) et vérifie son empreinte SHA-256 avant le lancement.
+  - L'entraînement télécharge ses données dans `work/` puis renvoie les nouvelles versions dans le bucket.
+  - À l'initialisation, les anciens fichiers locaux (`storage/objects`) sont repris dans le bucket.
+- **ArangoDB** : pas en version 1, comme le prévoit ce README.
+
+Les identifiants `YGPU_SEAWEED_ACCESS_KEY` et `YGPU_SEAWEED_SECRET_KEY` se trouvent dans `.env`. Ils sont générés par `socle/integrate_datastack.py` en local, et par `deploy/vastai/setup.sh` sur vast.ai, qui écrit aussi `seaweedfs-s3.local.json` (non versionné). Aucune base n'est partagée avec les projets : ceux-ci n'accèdent qu'à l'API `/api/v1`, avec leur clé.
+
+**Version 2, architecture hexagonale.** Les moteurs d'inférence sont déjà des adaptateurs (`engines/`). La version 2 généralise ce modèle selon `readme_cons.md` §35.4 :
+- ports `FileStore` (SeaweedFS) ;
+- `InferenceEngine` (RustingStrata) ;
+- `Trainer` (Transformers) ;
+- `ModelHub` (Hugging Face) ;
+- dépôts PostgreSQL.
+
+Les cas d'usage se trouvent dans `application/` : plan Cons, admission des instances, validation, conversation, entraînement.

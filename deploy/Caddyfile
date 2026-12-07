@@ -1,0 +1,19 @@
+# Accès public de Y-GPU (profil Compose « public ») : HTTPS automatique (Let's Encrypt) pour YGPU_DOMAIN.
+# Seule l'API des projets (/api/v1/*) est publiée ; le tableau de bord reste privé (tunnel SSH).
+{$YGPU_DOMAIN} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		-Server
+	}
+	@api path /api/v1/*
+	handle @api {
+		reverse_proxy ygpu-web:8000 {
+			header_up X-Forwarded-Proto https
+		}
+	}
+	handle {
+		respond "Not found" 404
+	}
+}

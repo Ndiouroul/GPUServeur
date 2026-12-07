@@ -12,7 +12,7 @@ from ..models import (AccessLog, AuditLog, DatasetVersion, EventLog, InferenceRe
 from ..accounting import chart
 from ..utils import DomainError, utcnow
 from ..services import (accounting_client, alerts, apps, backups, billing, datasets, hf, inference, instances,
-                        library, resources, settings, tasks, training, workshop)
+                        library, provision, resources, settings, tasks, training, workshop)
 from ..services.common import audit
 from .auth import admin_required
 
@@ -101,14 +101,11 @@ def application(app_id):
         elif action == "ping":
             r = apps.ping(a)
             flash(f"Application joignable : {r['path']} → HTTP {r['status']} en {r['ms']} ms.", "success")
-        elif action == "enroll_node":
-            n, secret = workshop.enroll(a, request.form)
-            flash(f"Machine {n.name} rattachée : copiez son jeton (affiché une seule fois).", "success")
         if not secret:
             return _back("dashboard.application", app_id=a.id)
     return render_template("dashboard/application.html", a=a, keys=apps.keys(a), revealed=secret,
                            SERVICES=apps.SERVICES, LIMITS={**apps.DEFAULT_LIMITS, **(a.limits or {})},
-                           models=library.models(), usage=billing.usage(a.id, 30), nodes=workshop.nodes(a.id),
+                           models=library.models(), usage=billing.usage(a.id, 30),
                            requests=Session.scalars(select(InferenceRequest).where(InferenceRequest.app_id == a.id)
                                                     .order_by(InferenceRequest.created_at.desc()).limit(30)).all())
 
@@ -295,6 +292,12 @@ def chart_points(series, width=600, height=160):
 # =========================================================================== Inference Manager
 @bp.route("/inference", methods=["GET", "POST"])
 def inference_page():
+    if request.method == "POST" and request.form.get("action") == "cons_plan":
+        report = provision.ensure()
+        audit("cons_plan.applied", "settings", "cons", report=report)
+        flash("Plan Cons appliqué : " + (", ".join(f"{k} {v}" for k, v in report.items()) or "rien à faire."),
+              "success")
+        return _back("dashboard.inference_page")
     if request.method == "POST":
         inst = instances.create(request.form)
         flash(f"Instance {inst.name} créée ({inst.vram_mb} Mo de VRAM estimés). Démarrez-la quand vous voulez.",
@@ -305,7 +308,8 @@ def inference_page():
     return render_template("dashboard/inference.html", rows=instances.all_instances(), versions=gguf_versions,
                            KINDS=instances.KINDS, ENGINES=instances.ENGINES, PARAMS=instances.PARAMS, codes=_codes(),
                            status=inference.status_overview(), ov=resources.overview(),
-                           stats={i.id: instances.usage_stats(i) for i in instances.all_instances()})
+                           stats={i.id: instances.usage_stats(i) for i in instances.all_instances()},
+                           cons=provision.status(), policy=settings.section("inference"))
 
 
 @bp.route("/inference/<instance_id>", methods=["GET", "POST"])
@@ -408,18 +412,30 @@ def task_cancel(task_id):
     return redirect(ref if ref and ref.startswith(request.host_url) else url_for("dashboard.logs", t="tasks"))
 
 
-# =========================================================================== Workshop Cloud
+# =========================================================================== ordinateurs internes (application desktop)
 @bp.route("/workshop", methods=["GET", "POST"])
 def workshop_page():
+    revealed = None
     if request.method == "POST":
-        n = workshop.get(request.form.get("node_id"))
-        workshop.set_status(n, request.form.get("status"))
-        flash("Machine mise à jour.", "success")
-        return _back("dashboard.workshop_page")
-    limit = utcnow() - timedelta(seconds=90)
-    return render_template("dashboard/workshop.html", nodes=workshop.nodes(), contributions=workshop.contributions(),
-                           apps={a.id: a for a in apps.all_apps()}, online=limit,
-                           rate=settings.section("workshop"))
+        action = request.form.get("action")
+        if action == "enroll":
+            n, revealed = workshop.enroll(request.form)
+            flash(f"Ordinateur « {n.name} » ajouté : saisissez ce jeton dans l'application desktop (affiché une seule fois).",
+                  "success")
+        else:
+            n = workshop.get(request.form.get("node_id"))
+            if action == "update":
+                workshop.update(n, request.form)
+                flash("Capacités enregistrées.", "success")
+            else:
+                workshop.set_status(n, request.form.get("status"))
+                flash("Ordinateur mis à jour.", "success")
+        if not revealed:
+            return _back("dashboard.workshop_page")
+    cfg = settings.section("workshop")
+    limit = utcnow() - timedelta(seconds=int(cfg["online_seconds"]))
+    return render_template("dashboard/workshop.html", nodes=workshop.nodes(), online=limit, cfg=cfg,
+                           stats=workshop.overview(), CAPS=workshop.CAPABILITIES, revealed=revealed)
 
 
 # =========================================================================== comptabilité

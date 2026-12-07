@@ -5,14 +5,14 @@ global:
 rule_files: [/etc/prometheus/alerts.yml]
 alerting:
   alertmanagers:
-    - static_configs: [{targets: ["alertmanager:9093"]}]
+    - static_configs: [{targets: ["ygpu-alertmanager:9093"]}]
 scrape_configs:
   - job_name: ygpu
     metrics_path: /api/v1/metrics
     authorization:
       type: Bearer
       credentials_file: /etc/prometheus/token
-    static_configs: [{targets: ["web:8000"]}]
+    static_configs: [{targets: ["ygpu-web:8000"]}]
   # Présent seulement avec docker-compose.gpu.yml (profil monitoring).
   - job_name: dcgm
     static_configs: [{targets: ["dcgm-exporter:9400"]}]

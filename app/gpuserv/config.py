@@ -47,7 +47,7 @@ class Config:
         self.REDIS_URL = os.getenv("REDIS_URL", "")
 
         # Compte administrateur unique (§3.1). ADMIN_PASSWORD_HASH (hash werkzeug) est préféré au mot de passe clair.
-        self.ADMIN_USERNAME = os.getenv("ADMIN_USERNAME") or "dash"
+        self.ADMIN_USERNAME = "dashwood"  # compte unique = administrateur système (socle/sysaccount), non configurable
         self.ADMIN_PASSWORD_HASH = os.getenv("ADMIN_PASSWORD_HASH", "")
         self.ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "")
         self.ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "")

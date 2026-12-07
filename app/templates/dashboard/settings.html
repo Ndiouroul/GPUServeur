@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% from "partials/macros.html" import csrf %}
 {% block title %}Paramètres{% endblock %}
 {% block content %}
-{% set titles = {'pricing': 'Facturation à l\'usage', 'workshop': 'Workshop Cloud', 'alerts': 'Alertes et mesures', 'inference': 'Inférence', 'resources': 'Ressources et priorités', 'training': 'Entraînement et datasets', 'backups': 'Sauvegardes'} %}
+{% set titles = {'pricing': 'Facturation à l\'usage', 'workshop': 'Ordinateurs internes', 'alerts': 'Alertes et mesures', 'inference': 'Inférence', 'resources': 'Ressources et priorités', 'training': 'Entraînement et datasets', 'backups': 'Sauvegardes', 'cons': 'Plan des modèles Cons'} %}
 <div class="top"><div><h1>Paramètres</h1><p>Chaque modification crée une version datée et justifiée (historique ci-dessous).</p></div></div>
 <form method="post" class="form">{{ csrf() }}
 <div class="grid g2">{% for sec, values in cfg.items() %}<div class="card"><h2>{{ titles.get(sec, sec) }}</h2><div class="grid g2">

@@ -11,12 +11,13 @@ from sqlalchemy import func, select
 from ..db import Session
 from ..models import ClientApp, Instance, InferenceRequest, ModelEntry, ModelVersion
 from ..utils import Conflict, DomainError, NotFound, utcnow
-from . import library, resources
+from . import library, resources, settings
 from .common import audit
 
 KINDS = {"conversation": "Conversationnelle", "validation": "Validation multimodale"}
-ENGINES = {"rustingstrata": "RustingStrata (GGUF)", "local": "Moteur local de repli (tests, sans GPU)"}
-PARAMS = {"ctx": (256, 262144, 4096), "gpu_layers": (0, 999, 999), "parallel": (1, 32, 2), "threads": (1, 128, 4),
+ENGINES = {"rustingstrata": "RustingStrata (GGUF)", "local": "Règles locales de repli (aucun modèle, aucune inférence)"}
+# GPU par défaut (README §6.4) ; la politique CPU se règle dans les réglages « inference » (_gpu_policy).
+PARAMS = {"ctx": (256, 262144, 4096), "parallel": (1, 32, 2), "vram_margin": (256, 16384, 512),
           "max_tokens": (16, 32768, 1024)}
 
 
@@ -139,21 +140,44 @@ def admission(inst):
     est = estimate(inst)
     if inst.engine == "local":
         return est
-    if int((inst.params or {}).get("gpu_layers", 999)) == 0:
-        est = {**est, "vram_mb": 0}  # mode CPU : aucune VRAM réservée, seule la mémoire vive est contrôlée
-    need = int(est["vram_mb"])
+    return _gpu_policy(inst, est)
+
+
+def _gpu_policy(inst, est):
+    """Politique CPU (réglages « inference ») : GPU par défaut ; débordement partiel en mémoire vive autorisé si
+    `cpu_offload` ; inférence entièrement sur CPU seulement si `gpu_required` est désactivé."""
+    cfg = settings.section("inference")
+    margin = int((inst.params or {}).get("vram_margin", 512))
+    need = int(est["vram_mb"]) + margin
     avail = resources.vram_available(exclude_instance=inst.id)
-    if need and avail is None:
-        raise DomainError("Aucun GPU détecté par le superviseur : démarrez en mode CPU (gpu_layers = 0) ou "
-                          "vérifiez l'accès au GPU du conteneur d'inférence.")
-    elif need and need > avail:
-        raise DomainError(f"VRAM insuffisante : {need} Mo estimés (poids {est['weights_mb']} Mo + cache "
-                          f"{est['kv_cache_mb']} Mo + tampons), {avail} Mo disponibles. Réduisez le contexte ou le "
-                          "parallélisme, ou arrêtez une autre instance.")
     ram = resources.ram_available()
-    if ram is not None and est.get("ram_mb", 0) > ram:
-        raise DomainError(f"Mémoire vive insuffisante ({est['ram_mb']} Mo requis, {ram} Mo libres).")
-    return est
+    if not avail:
+        if cfg["gpu_required"]:
+            raise DomainError("Aucun GPU NVIDIA détecté par le superviseur d'inférence. L'inférence se fait sur GPU "
+                              "par défaut : vérifiez le pilote NVIDIA et l'accès GPU du conteneur (ou désactivez "
+                              "« gpu_required » dans les réglages pour autoriser le CPU).")
+        if ram is not None and est.get("ram_mb", 0) + int(est["vram_mb"]) > ram:
+            raise DomainError("Mémoire vive insuffisante pour une inférence sur CPU.")
+        return {**est, "mode": "cpu"}
+    if need <= avail:
+        mode = "gpu"
+    else:
+        # Débordement : les poids qui ne tiennent pas en VRAM passent en mémoire vive (experts MoE de RustingStrata) ;
+        # le cache KV, les tampons et une part minimale des poids restent sur le GPU.
+        resident = int(est["kv_cache_mb"]) + int(est.get("overhead_mb", 0)) + margin + \
+            int(est["weights_mb"] * float(cfg["min_gpu_share"]))
+        spill = need - avail
+        if not cfg["cpu_offload"] or resident > avail or (ram is not None and spill > ram):
+            raise DomainError(f"VRAM insuffisante : {need} Mo nécessaires (poids {est['weights_mb']} Mo + cache "
+                              f"{est['kv_cache_mb']} Mo + tampons + marge {margin} Mo), {avail} Mo disponibles"
+                              + ("" if cfg["cpu_offload"] else " ; débordement en mémoire vive désactivé")
+                              + ". Choisissez une quantification plus légère, réduisez le contexte ou le "
+                              "parallélisme, ou arrêtez une autre instance.")
+        mode = "gpu+offload"
+    ram_need = est.get("ram_mb", 0)
+    if ram is not None and ram_need > ram:
+        raise DomainError(f"Mémoire vive insuffisante ({ram_need} Mo requis, {ram} Mo libres).")
+    return {**est, "mode": mode}
 
 
 def start(inst):
@@ -161,12 +185,14 @@ def start(inst):
         return inst
     est = admission(inst)
     inst.vram_mb = int(est.get("vram_mb", 0))
+    if est.get("mode"):  # gpu | gpu+offload | cpu : lu par le superviseur pour la ligne de commande
+        inst.params = {**(inst.params or {}), "run_mode": est["mode"]}
     inst.desired_state, inst.last_error, inst.restarts = "running", "", 0
     if inst.engine == "local":
         inst.status, inst.started_at, inst.last_health_at = "running", utcnow(), utcnow()
     else:
         inst.status = "starting"
-    audit("instance.start", "instance", inst.id, vram_mb=inst.vram_mb)
+    audit("instance.start", "instance", inst.id, vram_mb=inst.vram_mb, mode=est.get("mode", ""))
     return inst
 
 

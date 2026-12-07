@@ -483,31 +483,21 @@ def resources_gpu():
                      "vram_reserved_mb": resources.reserved_mb(), "vram_available_mb": resources.vram_available()})
 
 
-# =========================================================================== Workshop Cloud
+# =========================================================================== machines internes (application desktop)
 @bp.route("/workshop/nodes", methods=["POST"])
 def workshop_enroll():
-    a = _app_or_admin()
-    data = _body()
-    if a is None:
-        a = apps.by_code(str(data.get("app_code") or ""))
-        if a is None:
-            raise DomainError("app_code inconnu.")
-    else:
-        apps.require_service(a, "workshop")
-    n, raw = workshop.enroll(a, data, actor=g.principal)
-    return envelope({"node_id": n.id, "token": raw, "app": a.code}, "enrolled", "Jeton affiché une seule fois.", 201)
+    """Enrôlement d'un ordinateur interne : réservé à l'administrateur de Y-GPU (jeton ygadm_)."""
+    _admin()
+    n, raw = workshop.enroll(_body(), actor=g.principal)
+    return envelope({"node_id": n.id, "token": raw, "capabilities": n.capabilities}, "enrolled",
+                    "Jeton affiché une seule fois.", 201)
 
 
 @bp.route("/workshop/heartbeat", methods=["POST"])
 def workshop_heartbeat():
     n = _node()
-    data = request.get_json(silent=True) or {}
-    if isinstance(data, dict) and data.get("vram_mb"):
-        try:
-            n.vram_mb = max(0, min(int(data["vram_mb"]), 1024 * 1024))
-        except (TypeError, ValueError):
-            pass
-    return envelope({"status": n.status})
+    workshop.heartbeat(n, request.get_json(silent=True) or {})
+    return envelope({"status": n.status, "capabilities": n.capabilities or list(workshop.CAPABILITIES)})
 
 
 @bp.route("/workshop/tasks/claim", methods=["POST"])

@@ -1,7 +1,9 @@
 # Conteneur Processing (entraînements, évaluations, exports GGUF) : s'ajoute à app.txt sur une image PyTorch.
-transformers>=4.51,<5
-accelerate>=1.0,<2
-peft>=0.13,<1
+# transformers ≥ 5.2 : première version qui connaît l'architecture Qwen3.5 (qwen3_5) des modèles de conversation.
+transformers>=5.2,<6
+accelerate>=1.10,<2
+peft>=0.18,<1
 safetensors>=0.4,<1
 sentencepiece>=0.2,<1
-bitsandbytes>=0.44,<1 ; platform_machine == "x86_64"
+bitsandbytes>=0.45,<1 ; platform_machine == "x86_64"
+numpy>=1.26,<3

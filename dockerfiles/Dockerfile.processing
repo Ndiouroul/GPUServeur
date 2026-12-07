@@ -2,6 +2,15 @@
 # Build : docker build -f dockerfiles/Dockerfile.processing -t ygpu/processing:dev .
 # Image de base CUDA ; sans GPU, l'entraînement reste possible sur CPU (petits modèles, périphérique « cpu »).
 ARG BASE_IMAGE=pytorch/pytorch:2.8.0-cuda12.8-cudnn9-runtime
+# Convertisseur GGUF de llama.cpp (scripts Python seulement), figé sur une version qui connaît Qwen3.5 :
+# il sert à rendre une version entraînée servable par RustingStrata (export GGUF).
+ARG LLAMA_CPP_REF=1579b02545274244eb159d204218d8dfab37baf0
+FROM alpine/git:2.47.2 AS llamacpp
+ARG LLAMA_CPP_REF
+RUN git init /src && cd /src && git remote add origin https://github.com/ggml-org/llama.cpp.git \
+    && git fetch --depth 1 origin "$LLAMA_CPP_REF" && git checkout FETCH_HEAD -- \
+       convert_hf_to_gguf.py conversion gguf-py LICENSE
+
 FROM ${BASE_IMAGE}
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -13,6 +22,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 COPY requirements/app.txt requirements/processing.txt /tmp/
 RUN pip install -r /tmp/app.txt -r /tmp/processing.txt && rm /tmp/app.txt /tmp/processing.txt
+COPY --from=llamacpp --chown=root:root /src /opt/llama.cpp
+RUN pip install /opt/llama.cpp/gguf-py
 
 COPY --chown=root:root app/gpuserv /app/gpuserv
 COPY --chown=root:root app/templates /app/templates
@@ -24,6 +35,7 @@ USER ygpu
 ENV PYTHONPATH=/app \
     STORAGE_PATH=/app/storage \
     HF_HOME=/app/storage/hf-cache \
-    TRITON_CACHE_DIR=/tmp/triton
+    TRITON_CACHE_DIR=/tmp/triton \
+    GGUF_CONVERT_CMD="python /opt/llama.cpp/convert_hf_to_gguf.py {src} --outfile {out} --outtype {outtype}"
 
 CMD ["python", "-m", "gpuserv.processing"]

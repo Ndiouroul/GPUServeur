@@ -21,6 +21,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 
 from ..db import Session, lock_row
+from ..security import instance_key
 from ..engines import EngineError, EngineUnavailable, local as local_engine, rustingstrata
 from ..models import ClientApp, Conversation, Instance, InferenceRequest, ModelEntry, ModelVersion, UsageDaily
 from ..utils import DomainError, NotFound, utcnow
@@ -306,13 +307,13 @@ def chat(app, conversation_id, body, idempotency_key=None):
             if inst.engine == "local":
                 out = local_engine.chat(messages, app.code)
             else:
-                out = rustingstrata.chat(inst.endpoint, messages, model=_served_model(inst),
+                out = rustingstrata.chat(inst.endpoint, messages, model=_served_model(inst), api_key=instance_key(inst.id),
                                          max_tokens=int((inst.params or {}).get("max_tokens") or cfg["chat_max_tokens"]),
                                          temperature=float((inst.params or {}).get("temperature",
                                                                                    cfg["chat_temperature"])),
                                          timeout=int(cfg["chat_timeout_seconds"]))
             req.engine, req.model = inst.engine, _model_name(inst)
-        elif app.allow_external_nodes and _workshop_available(app):
+        elif _workshop_available(app):
             out = _via_workshop(app, req, messages, cfg)
         else:
             raise EngineUnavailable("Aucune instance conversationnelle disponible")
@@ -340,22 +341,21 @@ def chat(app, conversation_id, body, idempotency_key=None):
     return result
 
 
-# =========================================================================== Workshop Cloud (conversation)
+# =========================================================================== machines internes (débordement)
 def _workshop_available(app):
-    from ..models import WorkerNode
-    limit = utcnow() - timedelta(seconds=90)
-    return bool(Session.scalar(select(func.count()).select_from(WorkerNode).where(
-        WorkerNode.app_id == app.id, WorkerNode.status == "active", WorkerNode.last_seen_at >= limit)))
+    """Une machine interne en ligne peut-elle prendre la conversation ? (débordement du serveur)"""
+    from . import workshop
+    return workshop.online("chat")
 
 
 def _via_workshop(app, req, messages, cfg):
-    """Met la requête à disposition des machines contributrices de l'application et attend leur réponse."""
+    """Met la conversation à disposition des machines internes (ordinateurs de l'entreprise) et attend la réponse."""
     w = settings.section("workshop")
     req.route, req.status, req.engine = "workshop", "queued", "workshop"
     req.payload = {"messages": messages, "max_tokens": int(cfg["chat_max_tokens"]),
                    "temperature": float(cfg["chat_temperature"])}
     Session.commit()
-    ratelimit.wake(f"workshop:{app.id}")
+    ratelimit.wake("workshop")
     deadline = time.monotonic() + int(w["chat_wait_seconds"])
     while time.monotonic() < deadline:
         time.sleep(0.3)
@@ -365,7 +365,7 @@ def _via_workshop(app, req, messages, cfg):
             return {"text": res.get("text", ""), "tokens_in": req.tokens_in, "tokens_out": req.tokens_out,
                     "ms": req.gpu_ms}
         if req.status == "failed":
-            raise EngineUnavailable(req.error or "Échec de la machine contributrice")
+            raise EngineUnavailable(req.error or "Échec de la machine interne")
     # Délai dépassé : la requête est retirée de la file (aucune machine ne la recevra plus).
     row = Session.scalar(lock_row(select(InferenceRequest).where(InferenceRequest.id == req.id)))
     if row.status == "completed":
@@ -378,7 +378,7 @@ def _via_workshop(app, req, messages, cfg):
         if node:
             node.tasks_failed += 1
     row.payload = {}
-    raise EngineUnavailable("Aucune machine contributrice n'a répondu à temps")
+    raise EngineUnavailable("Aucune machine interne n'a répondu à temps")
 
 
 # =========================================================================== validation (§6.2, §6.3)
@@ -588,19 +588,25 @@ def _normalize_document(data, schema, pages_analyzed, pages_submitted, expected_
 
 
 VALIDATION_PROMPT = (
-    "Tu es le service de validation multimodale de l'écosystème OpenCore. Tu analyses un élément soumis par "
-    "l'application {app} (opération {op}, catégorie « {category} »). Tu ne décides pas : tu produis une analyse "
-    "structurée. Règles :\n"
-    "1. Distingue ce que tu OBSERVES sur les images (basis = \"visual\") de ce qui est seulement DÉCLARÉ dans le "
-    "texte (basis = \"declared\"). Ne prétends jamais vérifier visuellement une information qui ne peut pas se "
-    "déduire d'une image (prix, kilométrage, état mécanique, diplôme, propriété…) : liste-la dans "
-    "declared_unverifiable.\n"
-    "2. Signale les éléments hors catégorie, les incohérences texte/image et les contenus interdits.\n"
-    "3. Réponds UNIQUEMENT par un objet JSON : {{\"coherence\": \"COHERENT|PARTIAL|INCOHERENT|UNKNOWN\", "
+    "Tu es le service de validation multimodale de l'écosystème Cons. Tu examines un élément ({category}) créé ou "
+    "modifié sur l'application {app} (opération {op}).\n"
+    "Contexte du site : {site}\n"
+    "Tu fais UNIQUEMENT deux contrôles simples, au niveau de la nature générale des choses :\n"
+    "A. PERTINENCE : l'élément relève-t-il de ce site ? (ex. un véhicule ou un vêtement n'a rien à faire sur un site "
+    "de restauration ; un plat n'a rien à faire sur un site automobile). Hors sujet → category_match = false et une "
+    "constatation OFF_TOPIC de gravité CRITICAL.\n"
+    "B. PHOTO / DESCRIPTION : la photo montre-t-elle la même NATURE de chose que la description ? (une photo de plat "
+    "accompagnée d'une description de véhicule est incohérente). Incohérent → image_description_match = false et une "
+    "constatation IMAGE_MISMATCH de gravité HIGH (CRITICAL si les natures sont sans rapport). Sans image : null.\n"
+    "N'identifie PAS les détails : ni marque, ni modèle, ni ingrédients, ni personnes, ni qualité, ni prix. Une "
+    "simple appréciation de nature suffit (« un véhicule », « un plat », « un logo », « une boutique »). Signale aussi "
+    "un contenu manifestement interdit (violence, nudité, arnaque) en CRITICAL.\n"
+    "Réponds UNIQUEMENT par un objet JSON : {{\"coherence\": \"COHERENT|PARTIAL|INCOHERENT|UNKNOWN\", "
     "\"category_match\": true|false|null, \"image_description_match\": true|false|null, "
-    "\"findings\": [{{\"category\": \"…\", \"severity\": \"LOW|MEDIUM|HIGH|CRITICAL\", \"basis\": "
-    "\"visual|declared\", \"description\": \"…\"}}], \"observations\": {{\"visual\": [\"…\"], "
-    "\"declared_unverifiable\": [\"…\"]}}, \"confidence\": 0.0-1.0, \"summary\": \"…\"}}")
+    "\"findings\": [{{\"category\": \"OFF_TOPIC|IMAGE_MISMATCH|FORBIDDEN|OTHER\", \"severity\": "
+    "\"LOW|MEDIUM|HIGH|CRITICAL\", \"basis\": \"visual|declared\", \"description\": \"…\"}}], "
+    "\"observations\": {{\"visual\": [\"nature générale de chaque image\"], \"declared_unverifiable\": []}}, "
+    "\"confidence\": 0.0-1.0, \"summary\": \"une phrase en français\"}}")
 
 
 def _normalize(data, images_analyzed, images_submitted):
@@ -630,10 +636,14 @@ def _normalize(data, images_analyzed, images_submitted):
         confidence = min(confidence, 0.6)
         findings.append({"category": "IMAGE_UNAVAILABLE", "severity": "LOW", "basis": "declared",
                          "description": f"{images_submitted - images_analyzed} image(s) non examinée(s)."})
+    cm_raw, im_raw = data.get("category_match"), (data.get("image_description_match") if images_analyzed else None)
     worst = max([SEVERITY[f["severity"]] for f in findings] or [0])
-    if worst >= SEVERITY["CRITICAL"] or (coherence == "INCOHERENT" and confidence >= 0.8):
+    off_topic = cm_raw is False and confidence >= 0.6           # hors sujet pour le site
+    mismatch = im_raw is False and confidence >= 0.8            # photo sans rapport avec la description
+    if worst >= SEVERITY["CRITICAL"] or off_topic or mismatch or (coherence == "INCOHERENT" and confidence >= 0.8):
         status = "rejected"
-    elif coherence == "COHERENT" and worst < SEVERITY["HIGH"] and confidence >= 0.7:
+    elif coherence == "COHERENT" and worst < SEVERITY["HIGH"] and confidence >= 0.7 and cm_raw is not False \
+            and im_raw is not False:
         status = "accepted"
     else:
         status = "review_required"
@@ -678,30 +688,14 @@ def process_validation(req, slot_wait=0):
                    else local_engine.validate(entity, context))
             out = {"tokens_in": 0, "tokens_out": 0, "ms": 0}
         else:
-            text_part = {k: entity.get(k) for k in ("type", "id", "owner_type", "description", "texts", "data")}
-            content = [{"type": "text", "text": "Élément à analyser :\n" +
-                        json.dumps(text_part, ensure_ascii=False)[:24000]}]
-            content += [rustingstrata.image_part(data, mime) for data, mime in images]
-            if task == "document":
-                system = DOCUMENT_PROMPT.format(app=app.name, doc_type=context.get("document_type") or "inconnu",
-                                                schema=json.dumps(context.get("schema") or {}, ensure_ascii=False))
-            else:
-                system = VALIDATION_PROMPT.format(app=app.name, op=context.get("operation", "UPDATE"),
-                                                  category=context.get("category", "?"))
-            messages = [{"role": "system", "content": system}, {"role": "user", "content": content}]
-            out = rustingstrata.chat(inst.endpoint, messages, model=_served_model(inst),
+            messages = validation_messages(app, entity, context, images)
+            out = rustingstrata.chat(inst.endpoint, messages, model=_served_model(inst), api_key=instance_key(inst.id),
                                      max_tokens=2000 if task == "document" else 900,
                                      temperature=0.1, timeout=int(cfg["validation_timeout_seconds"]), json_mode=True)
             raw = _first_json(out["text"])
             if not isinstance(raw, dict):
                 raise EngineError("Analyse non structurée")
-        if task == "document":
-            result = _normalize_document(raw, context.get("schema") or {}, len(images),
-                                         len(entity.get("images") or []), context.get("document_type") or "")
-        else:
-            result = {"task": "coherence", **_normalize(raw, len(images), len(entity.get("images") or []))}
-        if refused:
-            result["image_errors"] = refused[:8]
+        result = validation_result(raw, entity, context, len(images), refused)
     except (EngineUnavailable, EngineError) as exc:
         _bump_instance(inst, False, 0)
         if req.attempts < int(cfg["max_attempts"]):
@@ -716,10 +710,47 @@ def process_validation(req, slot_wait=0):
     finally:
         if slot:
             ratelimit.release_slot(inst.id, slot)
-    req.engine, req.model = inst.engine, _model_name(inst)
-    req.tokens_in, req.tokens_out = out.get("tokens_in", 0), out.get("tokens_out", 0)
     req.latency_ms = int((time.monotonic() - started) * 1000)
-    req.gpu_ms = 0 if inst.engine == "local" else int(out.get("ms") or req.latency_ms)
+    complete_validation(req, app, result, out, inst.engine, _model_name(inst),
+                        gpu_ms=0 if inst.engine == "local" else int(out.get("ms") or req.latency_ms))
+    _bump_instance(inst, True, req.latency_ms)
+    return "completed"
+
+
+def validation_messages(app, entity, context, images):
+    """Consignes et contenu (texte + images en data URL) d'une validation : identiques sur le serveur et sur les
+    machines internes, pour un résultat comparable quel que soit l'exécutant."""
+    text_part = {k: entity.get(k) for k in ("type", "id", "owner_type", "description", "texts", "data")}
+    content = [{"type": "text", "text": "Élément à analyser :\n" + json.dumps(text_part, ensure_ascii=False)[:24000]}]
+    content += [rustingstrata.image_part(data, mime) for data, mime in images]
+    if (context.get("task") or "coherence") == "document":
+        system = DOCUMENT_PROMPT.format(app=app.name, doc_type=context.get("document_type") or "inconnu",
+                                        schema=json.dumps(context.get("schema") or {}, ensure_ascii=False))
+    else:
+        system = VALIDATION_PROMPT.format(app=app.name, op=context.get("operation", "UPDATE"),
+                                          category=context.get("category", "?"),
+                                          site=str(context.get("site_context") or app.name)[:600])
+    return [{"role": "system", "content": system}, {"role": "user", "content": content}]
+
+
+def validation_result(raw, entity, context, images_count, refused=()):
+    """Réponse brute du modèle → résultat normalisé (contrat YGPUClient). Aucune valeur n'est reprise sans contrôle."""
+    if (context.get("task") or "coherence") == "document":
+        result = _normalize_document(raw, context.get("schema") or {}, images_count,
+                                     len(entity.get("images") or []), context.get("document_type") or "")
+    else:
+        result = {"task": "coherence", **_normalize(raw, images_count, len(entity.get("images") or []))}
+    if refused:
+        result["image_errors"] = list(refused)[:8]
+    return result
+
+
+def complete_validation(req, app, result, out, engine, model, gpu_ms=0):
+    payload = req.payload or {}
+    entity = payload.get("entity") or {}
+    req.engine, req.model = engine, model
+    req.tokens_in, req.tokens_out = out.get("tokens_in", 0), out.get("tokens_out", 0)
+    req.gpu_ms = gpu_ms
     req.images = result["images_analyzed"]
     req.status, req.completed_at, req.error = "completed", utcnow(), ""
     req.result = {"request_id": req.external_id, "entity_id": entity.get("id"),
@@ -728,8 +759,6 @@ def process_validation(req, slot_wait=0):
                   "app": app.code, "submitted_at": req.created_at.isoformat(timespec="seconds") + "Z",
                   "completed_at": req.completed_at.isoformat(timespec="seconds") + "Z"}
     record_usage(req)
-    _bump_instance(inst, True, req.latency_ms)
-    return "completed"
 
 
 def process_queue(limit=5):
@@ -738,6 +767,7 @@ def process_queue(limit=5):
     for _ in range(limit):
         req = Session.scalar(lock_row(
             select(InferenceRequest).where(InferenceRequest.kind == "validate", InferenceRequest.status == "queued",
+                                           InferenceRequest.route != "workshop",
                                            or_(InferenceRequest.next_attempt_at.is_(None),
                                                InferenceRequest.next_attempt_at <= utcnow()))
             .order_by(InferenceRequest.priority, InferenceRequest.created_at).limit(1), skip_locked=True))

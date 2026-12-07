@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ygpu-desktop"
+version = "1.0.0"
+description = "Application desktop Y-GPU : ordinateurs internes en renfort du serveur GPU"
+requires-python = ">=3.9"
+dependencies = []
+
+[project.scripts]
+ygpu-desktop-service = "ygpu_desktop.__main__:headless"
+
+[project.gui-scripts]
+ygpu-desktop = "ygpu_desktop.__main__:main"
+
+[tool.setuptools]
+packages = ["ygpu_desktop"]

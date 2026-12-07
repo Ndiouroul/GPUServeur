@@ -28,8 +28,16 @@ def admin():
 
 
 def ensure_admin(config):
-    """Crée le compte unique s'il n'existe pas. Sans mot de passe fourni, rien n'est créé (et c'est journalisé)."""
-    if Session.scalar(select(func.count()).select_from(Admin)):
+    """Crée le compte unique « dashwood » (administrateur système, socle/sysaccount) s'il n'existe pas, une seule
+    fois, au bootstrap. Un compte existant sous un autre nom est renommé « dashwood » (mot de passe inchangé).
+    Sans mot de passe fourni, rien n'est créé (et c'est journalisé)."""
+    from ..socle.sysaccount import SYSTEM_PSEUDO
+    existing = admin()
+    if existing is not None:
+        if existing.username != SYSTEM_PSEUDO:
+            log.info("Compte administrateur « %s » renommé « %s » (administrateur système).", existing.username,
+                     SYSTEM_PSEUDO)
+            existing.username = SYSTEM_PSEUDO
         return None
     pw_hash = config.get("ADMIN_PASSWORD_HASH") or ""
     if not pw_hash and config.get("ADMIN_PASSWORD"):
@@ -40,7 +48,7 @@ def ensure_admin(config):
         return None
     if not pw_hash.startswith(("scrypt:", "pbkdf2:")):
         raise RuntimeError("ADMIN_PASSWORD_HASH doit être un hash werkzeug (scrypt: ou pbkdf2:).")
-    a = Admin(username=(config.get("ADMIN_USERNAME") or "dash")[:40], email=config.get("ADMIN_EMAIL") or "",
+    a = Admin(username=SYSTEM_PSEUDO, email=config.get("ADMIN_EMAIL") or "",
               password_hash=pw_hash)
     Session.add(a)
     Session.flush()

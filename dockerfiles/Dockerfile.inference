@@ -1,0 +1,37 @@
+# Image du superviseur d'inférence RustingStrata (README §6.4) : même code Y-GPU que l'image applicative, sur une
+# base CUDA. RustingStrata compile ses noyaux CUDA au premier lancement avec NVRTC (bibliothèque du toolkit, pas du
+# pilote) ; le pilote NVIDIA et nvidia-smi sont fournis par l'hôte (nvidia-container-toolkit, `gpus: all`).
+# Aucune inférence sur le CPU : sans GPU NVIDIA visible, aucune instance ne démarre.
+# Build : docker build -f dockerfiles/Dockerfile.inference -t ygpu/inference:dev .
+FROM nvidia/cuda:12.9.1-base-ubuntu24.04
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        python3 python3-venv cuda-nvrtc-12-9 libvulkan1 libxext6 libegl1 \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+COPY requirements/app.txt /tmp/app.txt
+RUN python3 -m venv /opt/venv && /opt/venv/bin/pip install -r /tmp/app.txt && rm /tmp/app.txt
+
+COPY --chown=root:root app/gpuserv /app/gpuserv
+COPY --chown=root:root app/templates /app/templates
+COPY --chown=root:root app/static /app/static
+COPY --chown=root:root app/wsgi.py /app/wsgi.py
+RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin ygpu \
+    && mkdir -p /app/storage && chown ygpu:ygpu /app/storage && chmod 750 /app/storage
+
+USER ygpu
+# STRATA_NVRTC : le paquet runtime n'a pas de libnvrtc.so sans version (cf. Dockerfile de RustingStrata).
+ENV PATH=/opt/venv/bin:$PATH \
+    PYTHONPATH=/app \
+    STORAGE_PATH=/app/storage \
+    STRATA_NVRTC=libnvrtc.so.12 \
+    NVIDIA_DRIVER_CAPABILITIES=compute,utility,graphics
+
+CMD ["python", "-m", "gpuserv.supervisor"]

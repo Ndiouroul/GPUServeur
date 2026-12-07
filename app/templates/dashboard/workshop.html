@@ -1,18 +1,38 @@
-{% extends "base.html" %}{% from "partials/macros.html" import csrf %}
-{% block title %}Workshop Cloud{% endblock %}
+{% extends "base.html" %}{% from "partials/macros.html" import csrf, secret %}
+{% from "socle/drawer.html" import drawer, drawer_button %}
+{% block title %}Ordinateurs internes{% endblock %}
 {% block content %}
-<div class="top"><div><h1>Workshop Cloud</h1><p>Machines contributrices rattachées aux applications : elles traitent uniquement les conversations de leur application (si celle-ci l'autorise) ; le temps est mesuré par le serveur et rémunéré à {{ rate.rate_per_gpu_hour | fcfa }} / heure GPU.</p></div></div>
-<div class="card table-wrap"><h2>Machines</h2><table class="table"><thead><tr><th>Machine</th><th>Application</th><th>Allocation / contributeur</th><th>GPU</th><th>Statut</th><th>Vue</th><th>Tâches</th><th></th></tr></thead><tbody>
-{% for n in nodes %}<tr><td>{{ n.name }}<div class="small muted mono">{{ n.prefix }}…</div></td><td>{{ apps[n.app_id].code if n.app_id in apps else '—' }}</td><td class="small">{{ n.allocation_id or '—' }} / {{ n.contributor_ref or '—' }}</td><td class="small">{{ n.gpu_model }} {{ n.vram_mb | mb if n.vram_mb else '' }}</td>
+<div class="top"><div><h1>Ordinateurs internes</h1><p>Ordinateurs de l'entreprise équipés d'un GPU, sur lesquels est installée l'application desktop Y-GPU. Ils prennent le relais du serveur vast.ai quand sa file d'attente est trop longue : la demande leur est confiée, leur réponse revient ici, est contrôlée, puis renvoyée à l'application, qui décide.</p></div>{{ drawer_button('d-ordinateur', 'Ajouter un ordinateur', 'fa-desktop', 'btn') }}</div>
+{% if revealed %}{{ secret(revealed, "Jeton de l'ordinateur (à saisir dans l'application desktop)") }}{% endif %}
+<div class="grid g4">
+  <div class="stat info"><b>{{ nodes | selectattr('status', 'equalto', 'active') | selectattr('last_seen_at') | selectattr('last_seen_at', 'ge', online) | list | length }}</b><span>En ligne</span></div>
+  <div class="stat info"><b>{{ stats.server_queue }}</b><span>File du serveur (validations)</span></div>
+  <div class="stat info"><b>{{ stats.waiting + stats.running }}</b><span>confiées aux ordinateurs ({{ stats.waiting }} en attente, {{ stats.running }} en cours)</span></div>
+  <div class="stat info"><b>{{ stats.done_24h }}</b><span>Traitées (24 h)</span></div>
+</div>
+<div class="card table-wrap"><h2>Ordinateurs</h2><table class="table"><thead><tr><th>Ordinateur</th><th>GPU</th><th>Moteur local</th><th>Capacités</th><th>Statut</th><th>Vu</th><th>Tâches</th><th></th></tr></thead><tbody>
+{% for n in nodes %}<tr><td>{{ n.name }}<div class="small muted">{{ n.location or '' }} <span class="mono">{{ n.prefix }}…</span>{% if n.agent_version %} · v{{ n.agent_version }}{% endif %}</div></td>
+<td class="small">{{ n.gpu_model or '—' }} {{ n.vram_mb | mb if n.vram_mb else '' }}</td><td class="small">{{ n.engine or '—' }}</td>
+<td>{% if n.status != 'revoked' %}<form method="post" class="inline">{{ csrf() }}<input type="hidden" name="action" value="update"><input type="hidden" name="node_id" value="{{ n.id }}"><input type="hidden" name="location" value="{{ n.location }}">{% for k, v in CAPS.items() %}<label class="check small"><input type="checkbox" name="capabilities" value="{{ k }}" {{ 'checked' if k in (n.capabilities or CAPS.keys()|list) }}>{{ v }}</label>{% endfor %}<button class="btn sm ghost">OK</button></form>{% else %}—{% endif %}</td>
 <td>{{ n.status | status }}{% if n.status == 'active' and n.last_seen_at and n.last_seen_at >= online %} <span class="badge ok">en ligne</span>{% endif %}</td><td class="small">{{ n.last_seen_at | dt('%d/%m %H:%M') }}</td><td>{{ n.tasks_done }} ok / {{ n.tasks_failed }} échecs</td>
 <td class="nowrap">{% if n.status != 'revoked' %}<form method="post" class="inline">{{ csrf() }}<input type="hidden" name="node_id" value="{{ n.id }}">{% if n.status == 'active' %}<input type="hidden" name="status" value="paused"><button class="btn sm ghost">Suspendre</button>{% else %}<input type="hidden" name="status" value="active"><button class="btn sm">Réactiver</button>{% endif %}</form>
-<form method="post" class="inline" data-confirm="Révoquer définitivement le jeton de cette machine ?">{{ csrf() }}<input type="hidden" name="node_id" value="{{ n.id }}"><input type="hidden" name="status" value="revoked"><button class="btn sm danger">Révoquer</button></form>{% endif %}</td></tr>
-{% else %}<tr><td colspan="8" class="empty">Aucune machine. Le rattachement se fait depuis la fiche d'une application (ou par l'API <code>POST /api/v1/workshop/nodes</code>).</td></tr>{% endfor %}</tbody></table></div>
-<div class="card table-wrap"><h2>Contributions</h2><table class="table"><thead><tr><th>Date</th><th>Référence</th><th>Application</th><th>Temps GPU</th><th>Montant</th><th>Statut</th><th>Tentatives</th></tr></thead><tbody>
-{% for c in contributions %}<tr><td class="small nowrap">{{ c.created_at | dt('%d/%m %H:%M') }}</td><td class="mono small">{{ c.reference }}</td><td>{{ apps[c.app_id].code if c.app_id in apps else '—' }}</td><td>{{ (c.gpu_ms / 1000) | num(1) }} s</td><td>{{ c.amount | fcfa }}</td><td>{{ c.status | status }}{% if c.error %}<div class="small muted">{{ c.error }}</div>{% endif %}</td><td>{{ c.attempts }}</td></tr>
-{% else %}<tr><td colspan="7" class="empty">Aucune contribution.</td></tr>{% endfor %}</tbody></table></div>
-<div class="card"><h2>Protocole d'une machine</h2><ol class="small">
-<li><code>POST /api/v1/workshop/tasks/claim</code> (Bearer <code>ygnode_…</code>) : attente courte, renvoie <code>{task_id, messages, max_tokens, temperature, deadline_seconds}</code> ou rien.</li>
-<li>Calcul local, puis <code>POST /api/v1/workshop/tasks/&lt;task_id&gt;/result</code> avec <code>{text, tokens_in, tokens_out}</code>.</li>
-<li><code>POST /api/v1/workshop/heartbeat</code> toutes les minutes. La rémunération est créditée à l'application, qui la reverse à son utilisateur.</li></ol></div>
+<form method="post" class="inline" data-confirm="Révoquer définitivement le jeton de cet ordinateur ?">{{ csrf() }}<input type="hidden" name="node_id" value="{{ n.id }}"><input type="hidden" name="status" value="revoked"><button class="btn sm danger">Révoquer</button></form>{% endif %}</td></tr>
+{% else %}<tr><td colspan="8" class="empty">Aucun ordinateur. Ajoutez-en un ci-dessous, puis saisissez son jeton dans l'application desktop.</td></tr>{% endfor %}</tbody></table></div>
+<div class="grid g2">
+
+<div class="card"><h2>Fonctionnement</h2><ol class="small">
+<li>Le serveur vast.ai traite les demandes tant que sa file reste courte (au plus {{ cfg.overflow_queue }} validations en attente).</li>
+<li>Au-delà, ou si une demande attend plus de {{ cfg.overflow_wait_seconds }} s, elle est confiée aux ordinateurs internes en ligne. Les conversations le sont quand le serveur n'a pas de place libre.</li>
+<li>L'application desktop réserve la tâche, la calcule avec le GPU de l'ordinateur et renvoie la réponse.</li>
+<li>Y-GPU contrôle et normalise la réponse, puis la renvoie à l'application. Sans réponse valable en {{ cfg.max_task_seconds }} s, la validation revient dans la file du serveur.</li>
+</ol><p class="small muted">Seuils réglables dans <a href="{{ url_for('dashboard.settings_page') }}">Paramètres</a> (section « Ordinateurs internes »).</p></div>
+</div>
+{% call drawer('d-ordinateur', 'Ajouter un ordinateur', 'fa-desktop', "Le jeton de l'ordinateur est affiché une seule fois.") %}
+  
+<form method="post" class="form">{{ csrf() }}<input type="hidden" name="action" value="enroll">
+<label>Nom<input name="name" required placeholder="Ex. Poste conception 1"></label>
+<label>Emplacement (facultatif)<input name="location" placeholder="Ex. Bureau Dakar, service technique"></label>
+<fieldset><legend>Capacités</legend>{% for k, v in CAPS.items() %}<label class="check"><input type="checkbox" name="capabilities" value="{{ k }}" checked>{{ v }}</label>{% endfor %}</fieldset>
+<div><button class="btn">Ajouter et générer le jeton</button></div></form>
+{% endcall %}
 {% endblock %}

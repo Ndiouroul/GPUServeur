@@ -1,0 +1,20 @@
+{# Tableau des validations par l'IA (socle/autoreview.py). rows = AIReview ; labels = autoreview.STATUS_LABELS. #}
+{% macro ai_reviews_table(rows, labels, filters, current='') %}
+<div class="row" style="gap:.4rem;flex-wrap:wrap;margin:.6rem 0">
+  <a class="btn btn-sm {{ '' if not current else 'btn-outline' }}" href="?">Toutes</a>
+  {% for k in filters %}<a class="btn btn-sm {{ '' if current == k else 'btn-outline' }}" href="?statut={{ k }}">{{ labels[k] }}</a>{% endfor %}
+</div>
+<div class="table-wrap"><table class="table">
+  <thead><tr><th>Élément</th><th>Opération</th><th>État</th><th>Analyse</th><th>Mis à jour</th></tr></thead>
+  <tbody>
+  {% for r in rows %}{% set res = r.result or {} %}
+    <tr>
+      <td><strong>{{ r.entity_type }}</strong><div class="small muted mono">{{ r.entity_id }} · rév. {{ r.revision }}</div></td>
+      <td class="small">{{ 'Création' if r.operation == 'CREATE' else 'Modification' }}</td>
+      <td><span class="badge {{ {'accepted': 'green', 'rejected': 'red', 'review_required': 'amber'}.get(r.status, '') }}">{{ labels.get(r.status, r.status) }}</span></td>
+      <td class="small">{% if res %}{{ res.summary or (res.detected_issues or []) | join('; ') }}{% if res.category_match == false %}<div class="muted">Hors sujet pour le site.</div>{% endif %}{% if res.image_description_match == false %}<div class="muted">Photo sans rapport avec la description.</div>{% endif %}{% elif r.review and r.review.error %}<span class="muted">{{ r.review.error }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+      <td class="small nowrap">{{ r.updated_at.strftime('%d/%m/%Y %H:%M') if r.updated_at }}</td>
+    </tr>
+  {% else %}<tr><td colspan="5" class="muted">Aucune validation pour le moment.</td></tr>{% endfor %}
+  </tbody></table></div>
+{% endmacro %}

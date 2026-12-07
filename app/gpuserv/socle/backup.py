@@ -191,6 +191,12 @@ def dump_postgres(dsn, out_path, key):
                         chunk, first = chunk.replace(b"SET transaction_timeout = 0;\n", b"", 1), False
                     gz.write(chunk)
             enc.close()
+    except BaseException:
+        # Échec côté lecteur (chiffrement, disque…) : pg_dump ne serait plus lu et attendrait indéfiniment.
+        proc.kill()
+        proc.wait()
+        _remove(out_path)
+        raise
     finally:
         code = proc.wait()
         reader.join(5)
@@ -254,6 +260,10 @@ def restore_test(path, dsn, key, timeout=3600):
             proc.stdin.close()
         except BrokenPipeError:
             pass
+        except BaseException:
+            proc.kill()  # déchiffrement ou délai en échec : psql ne doit pas rester connecté à la base temporaire
+            proc.wait()
+            raise
         code = proc.wait(timeout=max(60, timeout - (time.time() - started)))
         reader.join(5)
         if code != 0:

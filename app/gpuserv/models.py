@@ -40,7 +40,7 @@ def fk(target, nullable=True, index=True):
 
 # =========================================================================== administration (§3)
 class Admin(Base):
-    """Compte humain unique (« dash »). Aucun autre compte humain ne peut être créé (§3.1)."""
+    """Compte humain unique « dashwood » (administrateur système). Aucun autre compte humain ne peut être créé (§3.1)."""
     __tablename__ = "admins"
     id: Mapped[str] = pk("adm_")
     username: Mapped[str] = mapped_column(String(40), unique=True)
@@ -405,12 +405,17 @@ class UsageDaily(Base):
 
 # =========================================================================== Workshop Cloud (readme_cons §5.1)
 class WorkerNode(Base):
-    """Machine d'un contributeur (allocation GPU déclarée dans une application) qui exécute des tâches."""
+    """Ordinateur interne de l'entreprise (application desktop Y-GPU) : renfort du serveur vast.ai quand sa file
+    d'attente est trop longue. Sert toutes les applications ; aucune rémunération."""
     __tablename__ = "worker_nodes"
     id: Mapped[str] = pk("nod_")
-    app_id: Mapped[str] = fk("client_apps.id", nullable=False)
-    allocation_id: Mapped[str] = mapped_column(String(40), default="")  # allocation déclarée dans l'application
-    contributor_ref: Mapped[str] = mapped_column(String(40), default="")  # identifiant du contributeur dans l'app
+    app_id: Mapped[str] = fk("client_apps.id")  # historique (anciennes machines Workshop) ; vide = toutes
+    allocation_id: Mapped[str] = mapped_column(String(40), default="")  # historique
+    contributor_ref: Mapped[str] = mapped_column(String(40), default="")  # historique
+    capabilities: Mapped[list] = mapped_column(JSON, default=lambda: ["chat", "validate"])
+    agent_version: Mapped[str] = mapped_column(String(20), default="")
+    engine: Mapped[str] = mapped_column(String(80), default="")  # moteur local déclaré par l'application desktop
+    location: Mapped[str] = mapped_column(String(80), default="")  # bureau, service… (libre)
     name: Mapped[str] = mapped_column(String(80))
     prefix: Mapped[str] = mapped_column(String(16), index=True)
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)

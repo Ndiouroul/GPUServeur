@@ -20,8 +20,8 @@ docker compose -p gpuserv stop flask   # l'ancienne application occupe le port 5
 docker compose up -d --build           # projet compose « ygpu », distinct de l'ancien « gpuserv »
 # Tableau de bord : http://127.0.0.1:${YGPU_APP_PORT:-5000}  (à placer derrière un reverse proxy HTTPS)
 
-docker compose --profile training up -d processing    # entraînements (CPU)
-docker compose --profile inference up -d inference    # superviseur RustingStrata (RUSTINGSTRATA_DIR)
+docker compose --profile training up -d ygpu-processing    # entraînements (CPU)
+docker compose --profile inference up -d ygpu-inference    # superviseur RustingStrata (RUSTINGSTRATA_DIR)
 docker compose --profile monitoring up -d             # Prometheus, Alertmanager, Grafana (127.0.0.1:3005)
 docker compose --profile s3 up -d                     # SeaweedFS (YGPU_STORAGE_BACKEND=s3)
 # Avec un GPU NVIDIA (nvidia-container-toolkit) :

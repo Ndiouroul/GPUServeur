@@ -150,8 +150,11 @@ def h_export(t, work):
         if proc.returncode != 0 or not os.path.exists(out):
             raise DomainError("Conversion GGUF en échec : " + (proc.stderr or proc.stdout)[-800:])
         meta = storage.put_file(f"{x.package_prefix}/{os.path.basename(out)}", out)
-        files.append({"name": os.path.basename(out), "key": meta["key"], "size": meta["size"],
-                      "sha256": meta["sha256"], "role": "gguf"})
+        gguf = {"name": os.path.basename(out), "key": meta["key"], "size": meta["size"], "sha256": meta["sha256"],
+                "role": "gguf"}
+        files.append(gguf)
+        # La version devient servable par RustingStrata (instance de conversation de l'application).
+        v.files = list(v.files or []) + [gguf]
         keep = [f for f in v.files if f["role"] in ("tokenizer", "config", "mmproj")]
     else:
         keep = [f for f in v.files if x.format != "gguf" or f["role"] in ("gguf", "mmproj", "tokenizer", "config")]

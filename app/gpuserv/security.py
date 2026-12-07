@@ -33,6 +33,13 @@ def _fernet():
     return Fernet(base64.urlsafe_b64encode(hashlib.sha256(b"ygpu-secrets:" + key.encode()).digest()))
 
 
+def instance_key(instance_id):
+    """Clé d'accès d'une instance RustingStrata (STRATA_API_KEY) : dérivée du secret du serveur, jamais stockée ni
+    exposée ; seuls le superviseur et le service d'inférence de Y-GPU la connaissent."""
+    key = current_app.config.get("SECRETS_KEY") or current_app.config["SECRET_KEY"]
+    return hmac.new(key.encode(), b"ygpu-strata-instance:" + str(instance_id).encode(), hashlib.sha256).hexdigest()
+
+
 def encrypt(value):
     return _fernet().encrypt(value.encode()).decode() if value else ""
 

@@ -1,6 +1,22 @@
 /* Y-GPU Server — comportements de la console (aucun script en ligne : CSP stricte). */
 (function () {
   "use strict";
+  // Menu unique (mobile) : le bouton à droite ouvre la navigation et la déconnexion.
+  var toggle = document.getElementById("nav-toggle");
+  var side = document.querySelector(".side");
+  function setMenu(open) {
+    if (!toggle || !side) { return; }
+    side.classList.toggle("open", open);
+    document.body.classList.toggle("menu-open", open);
+    toggle.setAttribute("aria-expanded", String(open));
+    toggle.setAttribute("aria-label", open ? "Fermer le menu" : "Ouvrir le menu");
+  }
+  if (toggle && side) {
+    toggle.addEventListener("click", function () { setMenu(!side.classList.contains("open")); });
+    document.getElementById("side-menu").addEventListener("click", function (e) { if (e.target.closest("a")) { setMenu(false); } });
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape") { setMenu(false); } });
+    window.addEventListener("resize", function () { if (window.innerWidth > 820) { setMenu(false); } });
+  }
   // Confirmation des actions sensibles : <form data-confirm="…">
   document.addEventListener("submit", function (e) {
     var msg = e.target.getAttribute("data-confirm");

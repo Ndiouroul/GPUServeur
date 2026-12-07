@@ -1,15 +1,17 @@
 <!doctype html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Connexion — Y-GPU Server</title><link rel="icon" href="{{ url_for('static', filename='img/favicon.svg') }}" type="image/svg+xml">
-<link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}"></head>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+<script src="{{ url_for('static', filename='js/ajax-forms.js') }}" data-alert="flash" defer></script></head>
+<script src="{{ url_for('static', filename='js/password-toggle.js') }}" defer></script></head>
 <body class="login">
 <div class="card">
   <div class="brand"><img src="{{ url_for('static', filename='img/logo-y.svg') }}" alt=""><div>Y-GPU Server<small>Accès réservé à l'administrateur</small></div></div>
   {% with messages = get_flashed_messages(with_categories=true) %}{% for cat, msg in messages %}<div class="flash {{ cat }}">{{ msg }}</div>{% endfor %}{% endwith %}
-  <form method="post" class="form">
+  <form data-ajax method="post" class="form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="next" value="{{ request.args.get('next', '') }}">
-    <label>Identifiant<input name="username" autocomplete="username" required autofocus></label>
+    <label>Nom d'utilisateur<input name="username" autocomplete="username" required autofocus></label>
     <label>Mot de passe<input type="password" name="password" autocomplete="current-password" required></label>
     <button class="btn">Se connecter</button>
   </form>

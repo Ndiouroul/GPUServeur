@@ -5,7 +5,7 @@ from datetime import timedelta
 from sqlalchemy import func, select
 
 from ..db import Session
-from ..models import Alert, Backup, Contribution, Instance, InferenceRequest, TrainingJob, WorkerHeartbeat
+from ..models import Alert, Backup, Instance, InferenceRequest, TrainingJob, WorkerHeartbeat
 from ..utils import utcnow
 from . import resources
 
@@ -57,8 +57,9 @@ def render():
     last = Session.scalar(select(Backup).where(Backup.status == "completed").order_by(Backup.created_at.desc()).limit(1))
     g("ygpu_backup_last_success_timestamp", int(last.created_at.timestamp()) if last else 0,
       "Dernière sauvegarde réussie")
-    g("ygpu_contributions_pending", Session.scalar(select(func.count()).select_from(Contribution).where(
-        Contribution.status == "pending")), "Contributions Workshop non créditées")
+    from . import workshop
+    g("ygpu_internal_nodes_online", len(workshop.online()), "Ordinateurs internes en ligne (application desktop)")
+    g("ygpu_internal_nodes_waiting", workshop.overview()["waiting"], "Tâches confiées aux ordinateurs internes, en attente")
     limit = utcnow() - timedelta(minutes=2)
     for w in Session.scalars(select(WorkerHeartbeat)).all():
         g("ygpu_worker_up", 1 if w.seen_at and w.seen_at >= limit else 0, "Processus vivant", role=w.role,

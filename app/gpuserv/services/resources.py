@@ -201,9 +201,7 @@ def kv_cache_mb(info, ctx, parallel):
 def estimate_instance(model_info, weights_bytes, params):
     """VRAM d'une instance : poids (GGUF + MMProj) + cache KV + tampons de calcul."""
     ctx, parallel = int(params.get("ctx", 4096)), int(params.get("parallel", 2))
-    gpu_layers = int(params.get("gpu_layers", 999))
-    layers = int(model_info.get("num_hidden_layers") or 0) or 1
-    share = 1.0 if gpu_layers >= layers else max(0.0, gpu_layers / layers)
+    share = 1.0  # tout en VRAM : jamais de couches ni d'experts sur le CPU (README §6.4)
     weights = int(weights_bytes * 1.05 / 1048576)
     kv = kv_cache_mb(model_info, ctx, parallel)
     overhead = 300 + int(ctx * parallel * 0.02)

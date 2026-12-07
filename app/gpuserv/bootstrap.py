@@ -90,6 +90,10 @@ def _seaweed():
     if _bucket() not in names:
         client.create_bucket(Bucket=_bucket())
         log.info("Bucket %s : créé", _bucket())
+    # Reprise des fichiers de l'ancien stockage local (idempotente, originaux conservés).
+    from .socle import datastack
+    datastack.migrate_local_files(os.path.join(os.getenv("STORAGE_PATH", "/app/storage"), "objects"),
+                                  client, _bucket())
     return True
 
 

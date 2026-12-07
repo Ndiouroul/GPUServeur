@@ -95,6 +95,10 @@ def create_app(**overrides):
         if wants_json():
             from .web.api import error_response
             return error_response(exc.status, type(exc).__name__.lower(), str(exc))
+        if request.method == "POST" and request.headers.get("X-Requested-With") == "XMLHttpRequest":
+            # formulaire envoyé en AJAX (socle/ajaxforms) : message affiché sur place, sans recharger la page
+            from flask import jsonify
+            return jsonify(messages=[{"category": "error", "text": str(exc)}]), exc.status
         if request.method == "GET" or not g.get("admin"):
             return render_template("errors/error.html", code=exc.status, message=str(exc)), exc.status
         from flask import flash
@@ -125,6 +129,10 @@ def create_app(**overrides):
     if app.config.get("AUTO_MIGRATE"):
         with app.app_context(), advisory_lock(get_engine(), STARTUP_LOCK):
             initialize(app)
+    # Formulaires AJAX (connexion, inscription…) : réponses JSON sans rechargement ; enregistré en dernier pour
+    # passer avant les en-têtes de sécurité, qui s'appliquent donc aussi aux réponses JSON.
+    from .socle import ajaxforms
+    ajaxforms.init_app(app)
     return app
 
 
@@ -132,6 +140,8 @@ def initialize(app):
     """Schéma, paramètres, compte administrateur, applications et modèles initiaux. Idempotent."""
     from .services import admin_auth, apps, library, settings
     create_all()
+    from .services import schema
+    schema.upgrade()
     settings.ensure_default()
     admin_auth.ensure_admin(app.config)
     apps.ensure_defaults()

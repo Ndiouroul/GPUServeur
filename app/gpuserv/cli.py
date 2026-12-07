@@ -36,6 +36,18 @@ def register_cli(app):
         Session.commit()
         click.echo(raw)
 
+    @group.command("cons-plan")
+    def cons_plan():
+        """Applique le plan des modèles Cons (téléchargements, instances, droits) et affiche son état."""
+        from .services import provision
+        click.echo(provision.ensure() or "Rien à faire.")
+        Session.commit()
+        for r in provision.status()["rows"]:
+            inst = r["instance"]
+            click.echo(f"- {r['label']} : modèle {r['model'].status if r['model'] else 'absent'}"
+                       + (f", instance {inst.status}" + (f" ({inst.last_error[:90]})" if inst.last_error else "")
+                          if inst else ""))
+
     @group.command("backup")
     def backup():
         """Lance une sauvegarde immédiate des bases."""

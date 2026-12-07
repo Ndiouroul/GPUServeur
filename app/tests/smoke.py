@@ -2,7 +2,7 @@
 
 Usage : SMOKE_DIR=/tmp/ygpu-smoke [POSTGRES_DSN=…] python tests/smoke.py
 Vérifie : pages du tableau de bord, contrat YGPUClient (conversations, validations, rappels signés), routes §10,
-Workshop Cloud (réservation, résultat, crédit), datasets, facturation et comptabilité, alertes, sauvegardes,
+ordinateurs internes (débordement, réservation, résultat, contrôle), datasets, facturation et comptabilité, alertes, sauvegardes,
 métriques, et les contrôles de sécurité (authentification, cloisonnement entre applications, CSRF, CSP).
 """
 import io
@@ -41,13 +41,13 @@ c = app.test_client()
 
 
 def login(client):
-    return client.post("/connexion", data={"username": "dash", "password": "Smoke-Password-2026!"})
+    return client.post("/connexion", data={"username": "dashwood", "password": "Smoke-Password-2026!"})
 
 
 print("== Authentification")
 r = c.get("/")
 check(r.status_code == 302 and "/connexion" in r.headers["Location"], "tableau de bord protégé")
-r = c.post("/connexion", data={"username": "dash", "password": "mauvais-mot-de-passe"})
+r = c.post("/connexion", data={"username": "dashwood", "password": "mauvais-mot-de-passe"})
 check(r.status_code in (400, 401, 403) or b"invalide" in r.data.lower() or b"incorrect" in r.data.lower(),
       "mauvais mot de passe refusé")
 r = login(c)
@@ -211,24 +211,40 @@ with app.app_context():
 from gpuserv.security import sign  # noqa: E402
 check(len(sign("s", "1", b"{}")) == 64, "signature HMAC-SHA256 du rappel")
 
-print("== Workshop Cloud")
+print("== Ordinateurs internes (application desktop, renfort du serveur vast.ai)")
 with app.app_context():
-    from gpuserv.services import workshop
+    from sqlalchemy import func, select
+    from gpuserv.services import workshop, settings
     efood = apps.by_code("efood")
-    apps.update(efood, {"external_present": "1", "allow_external_nodes": "1"})
-    node, NODE_TOKEN = workshop.enroll(efood, {"name": "pc-test", "allocation_id": "alloc-1", "gpu_model": "RTX"})
+    node, NODE_TOKEN = workshop.enroll({"name": "poste-test", "capabilities": ["chat", "validate"]})
     req = InferenceRequest(app_id=efood.id, kind="chat", external_id="ws-1", route="workshop", status="queued",
                            payload={"messages": [{"role": "user", "content": "salut"}], "max_tokens": 64})
     Session.add(req)
+    # File de validation trop longue : 5 validations en attente côté serveur, seuil 3.
+    settings.update({"workshop.claim_wait_seconds": "0", "workshop.overflow_queue": "3",
+                     "workshop.overflow_wait_seconds": "3600"}, "test")
+    for k in range(5):
+        Session.add(InferenceRequest(app_id=efood.id, kind="validate", external_id=f"ovf-{k}", status="queued",
+                                     priority=2, payload={"entity": {"type": "product", "id": f"p{k}", "images": [],
+                                                                     "texts": {"name": "Riz"}},
+                                                          "context": {"task": "coherence", "operation": "CREATE"}}))
     Session.commit()
 H_NODE = {"Authorization": f"Bearer {NODE_TOKEN}"}
 check(c2.post("/api/v1/workshop/tasks/claim", headers=H_FOOD).status_code == 401, "clé d'application refusée côté machine")
+check(c2.post("/api/v1/workshop/nodes", headers=H_FOOD, json={"name": "x"}).status_code in (401, 403),
+      "une application ne peut pas enrôler d'ordinateur")
+r = c2.post("/api/v1/workshop/heartbeat", headers=H_NODE, json={"gpu_model": "RTX 3060", "vram_mb": 12288,
+                                                                "engine": "llama.cpp", "agent_version": "1.0.0"})
+check(r.status_code == 200, "présence de l'ordinateur")
 with app.app_context():
-    from gpuserv.services import settings
-    settings.update({"workshop.claim_wait_seconds": "0"}, "test")
+    moved = workshop.offload_validations()
     Session.commit()
+    check(moved >= 2, f"file trop longue : validations au-delà du seuil confiées aux ordinateurs ({moved})")
+    left = Session.scalar(select(func.count()).select_from(InferenceRequest).where(
+        InferenceRequest.kind == "validate", InferenceRequest.status == "queued", InferenceRequest.route != "workshop"))
+    check(left == 3, f"le serveur garde les {left} premières (seuil 3)")
 r = c2.post("/api/v1/workshop/tasks/claim", headers=H_NODE)
-check(r.status_code == 200 and r.json["data"] and r.json["data"]["task_id"], "réservation d'une tâche")
+check(r.status_code == 200 and r.json["data"]["kind"] == "chat", "réservation : la conversation passe d'abord")
 task_id = r.json["data"]["task_id"]
 time.sleep(1.1)
 r = c2.post(f"/api/v1/workshop/tasks/{task_id}/result", headers=H_NODE,
@@ -237,15 +253,28 @@ check(r.status_code == 200 and r.json["data"]["accepted"], "résultat accepté")
 check(r.json["data"]["gpu_ms"] < 60000, "temps mesuré par le serveur (valeur déclarée ignorée)")
 r = c2.post(f"/api/v1/workshop/tasks/{task_id}/result", headers=H_NODE, json={"text": "rejeu"})
 check(r.status_code in (400, 409, 422), "résultat rejoué refusé")
+r = c2.post("/api/v1/workshop/tasks/claim", headers=H_NODE)
+v = r.json["data"]
+check(v and v["kind"] == "validate" and v["json"] and v["messages"][0]["role"] == "system", "validation confiée : consignes du serveur")
+r = c2.post(f"/api/v1/workshop/tasks/{v['task_id']}/result", headers=H_NODE,
+            json={"text": '{"coherence": "COHERENT", "confidence": 0.9, "findings": [], "summary": "ok"}'})
+check(r.status_code == 200 and r.json["data"]["accepted"], "validation par l'ordinateur acceptée")
 with app.app_context():
-    from gpuserv.models import Contribution
-    ctb = Session.scalars(select(Contribution)).all()
-    check(len(ctb) == 1 and ctb[0].reference.startswith("ygpu-ctb-"), "contribution enregistrée")
-    workshop.push_contributions()
+    done = Session.get(InferenceRequest, v["task_id"])
+    check(done.status == "completed" and done.result.get("coherence") == "COHERENT" and done.engine == "node"
+          and "node_task" not in (done.payload or {}), "résultat normalisé comme celui du serveur")
+r = c2.post("/api/v1/workshop/tasks/claim", headers=H_NODE)
+v2 = r.json["data"]
+r = c2.post(f"/api/v1/workshop/tasks/{v2['task_id']}/result", headers=H_NODE, json={"text": "pas du JSON"})
+check(r.status_code == 200 and not r.json["data"]["accepted"], "réponse non structurée refusée")
+with app.app_context():
+    back = Session.get(InferenceRequest, v2["task_id"])
+    check(back.status == "queued" and back.route == "internal", "validation rendue à la file du serveur")
+    settings.update({"workshop.overflow_queue": "50"}, "test")
     Session.commit()
-    ctb = Session.scalars(select(Contribution)).all()
-    check(ctb[0].status == "pending" and ctb[0].attempts == 1, "crédit vers application injoignable : réessai")
-check(c.get("/workshop").status_code == 200, "page Workshop Cloud avec données")
+check(c.get("/workshop").status_code == 200, "page Ordinateurs internes avec données")
+r = c.post("/workshop", data={"action": "enroll", "name": "Poste compta", "capabilities": "validate"})
+check(r.status_code == 200 and b"ygnode_" in r.data, "ajout d'un ordinateur : jeton affiché une fois")
 
 print("== Datasets")
 r = c.post("/datasets", data={"name": "Conversations test", "app_code": "efood", "kind": "conversation"})
@@ -349,10 +378,53 @@ check(c2.get(f"/api/v1/models/{mid}/versions", headers=H_FOOD).status_code == 20
 check(c2.get(f"/api/v1/models/{mid}/versions/x/files/../../etc/passwd", headers=H_FOOD).status_code == 404,
       "chemin de fichier hors version refusé")
 
+print("== Plan des modèles Cons")
+with app.app_context():
+    from gpuserv.db import Session as _S
+    from gpuserv.models import ClientApp as _CA, Instance as _I, ModelEntry as _ME, ModelVersion as _MV, Task as _T
+    from gpuserv.services import provision, apps as _apps
+    from sqlalchemy import select as _sel
+    for _a in _S.scalars(_sel(_CA)).all():
+        _a.services = list(_apps.DEFAULT_SERVICES)
+    _S.commit()
+    rep = provision.ensure()
+    _S.commit()
+    _codes = {t.ref_id for t in _S.scalars(_sel(_T).where(_T.kind == "download_model")).all()}
+    vm = _S.scalar(_sel(_ME).where(_ME.slug == provision.VALIDATION_SLUG))
+    check(vm is not None and vm.multimodal and vm.id in _codes, "validation 4B enregistrée et téléchargement lancé")
+    conv = {m.app_code: m for m in _S.scalars(_sel(_ME).where(_ME.kind == "finetuned", _ME.family == "conversation"))}
+    check(set(conv) >= {"efood", "eshops", "emotors", "etune"} and not {"daraji", "etransit"} & set(conv),
+          f"un modèle de conversation par application conversationnelle ({sorted(conv)})")
+    check(len({m.id for m in conv.values()}) == len(conv) and all(m.id in _codes for m in conv.values()),
+          "modèles de conversation distincts, chacun téléchargé")
+    svc = {a.code: set(a.services) for a in _S.scalars(_sel(_CA)).all()}
+    check("chat" in svc["efood"] and "training" in svc["etune"] and "chat" not in svc["daraji"]
+          and "chat" not in svc["etransit"] and "validate" in svc["etransit"],
+          "conversation réservée à Y-Food, Y-Shops, Y-Motors et Y-Thioune ; validation pour toutes")
+    # Versions prêtes simulées : instances créées ; sans GPU, le démarrage automatique est refusé avec motif.
+    for _m, _files in ((vm, [("q.gguf", "gguf"), ("mmproj-F16.gguf", "mmproj")]),
+                       (conv["efood"], [("c.gguf", "gguf")])):
+        _v = _S.scalars(_sel(_MV).where(_MV.model_id == _m.id)).first()
+        _v.status = "ready"
+        _v.files = [{"name": n, "key": f"x/{n}", "size": 1000, "sha256": "0" * 64, "role": r} for n, r in _files]
+    _S.commit()
+    provision.ensure()
+    _S.commit()
+    vi = _S.scalar(_sel(_I).where(_I.name == provision.VALIDATION_INSTANCE))
+    ci = _S.scalar(_sel(_I).where(_I.name == "conversation-efood"))
+    check(vi is not None and vi.kind == "validation" and vi.app_codes == [], "instance de validation partagée créée")
+    check(ci is not None and ci.app_codes == ["efood"], "instance de conversation dédiée à efood")
+    check(ci.status == "stopped" and "GPU" in (ci.last_error or ""), f"sans GPU : démarrage refusé, motif affiché "
+          f"({(ci.last_error or '')[:60]})")
+    again = provision.ensure()
+    check(not again.get("instances") and not again.get("downloads"), "plan idempotent")
+r = c.get("/inference")
+check(r.status_code == 200 and "Plan des modèles Cons" in r.get_data(as_text=True), "tableau de bord : plan Cons")
+
 print("== CSRF et déconnexion")
 app_csrf = create_app(TESTING=True, AUTO_MIGRATE=False)
 c3 = app_csrf.test_client()
-r = c3.post("/connexion", data={"username": "dash", "password": "Smoke-Password-2026!"})
+r = c3.post("/connexion", data={"username": "dashwood", "password": "Smoke-Password-2026!"})
 check(r.status_code in (302, 400) and "/connexion" in r.headers.get("Location", "/connexion"),
       "connexion sans jeton CSRF refusée")
 r = c.post("/deconnexion")

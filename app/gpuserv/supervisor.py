@@ -19,6 +19,7 @@ from . import create_app
 from .db import Session
 from .engines import rustingstrata
 from .models import Instance, ModelVersion
+from .security import instance_key
 from .services import library, resources, settings, storage
 from .services.common import event
 from .utils import utcnow
@@ -66,21 +67,28 @@ def _launch(inst):
     binary = current_app.config.get("STRATA_BIN")
     if not binary or not os.path.isfile(binary) or not os.access(binary, os.X_OK):
         raise RuntimeError("Binaire RustingStrata introuvable (STRATA_BIN).")
+    if (inst.params or {}).get("run_mode") != "cpu" and not resources.probe_gpus():
+        raise RuntimeError("Aucun GPU NVIDIA visible : l'inférence se fait sur GPU par défaut (réglage gpu_required).")
     v = Session.get(ModelVersion, inst.model_version_id)
     files = _cache(v)
     port = _ports()
     if port is None:
         raise RuntimeError("Plus de port libre dans INFERENCE_PORT_RANGE.")
     args = rustingstrata.build_command(binary, current_app.config.get("STRATA_ARGS"), files["gguf"], port,
-                                       inst.params or {}, files.get("mmproj", ""))
+                                       inst.params or {}, files.get("mmproj", ""), alias=inst.name)
     log_dir = os.path.join(current_app.config["STORAGE_PATH"], "logs", "instances")
     os.makedirs(log_dir, exist_ok=True)
     log_path = os.path.join(log_dir, f"{inst.id}.log")
     fh = open(log_path, "ab")
     env = {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "LANG", "LD_LIBRARY_PATH",
-                                                        "CUDA_VISIBLE_DEVICES", "NVIDIA_VISIBLE_DEVICES",
+                                                        "CUDA_VISIBLE_DEVICES", "NVIDIA_VISIBLE_DEVICES", "STRATA_NVRTC",
                                                         "XDG_CACHE_HOME", "__GL_SHADER_DISK_CACHE_PATH")}
-    # Le processus ne reçoit aucun secret de Y-GPU (base, clés, jetons) : environnement minimal.
+    # Le processus ne reçoit aucun secret de Y-GPU (base, clés, jetons) : environnement minimal, plus sa propre clé
+    # d'accès (STRATA_API_KEY, hors de la liste des processus) et ses dossiers de cache (noyaux, calibration).
+    env["STRATA_API_KEY"] = instance_key(inst.id)
+    env.setdefault("XDG_CACHE_HOME", os.path.join(current_app.config["MODEL_CACHE_PATH"], "strata-cache"))
+    env.setdefault("XDG_DATA_HOME", os.path.join(current_app.config["MODEL_CACHE_PATH"], "strata-data"))
+    env.setdefault("HOME", current_app.config["MODEL_CACHE_PATH"])
     proc = subprocess.Popen(args, stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env,
                             start_new_session=True, close_fds=True)
     PROCS[inst.id] = {"proc": proc, "port": port, "started": time.time(), "fails": 0, "log": fh}
@@ -158,12 +166,12 @@ def reconcile():
         p = PROCS.get(inst.id)
         if not p:
             continue
-        healthy = rustingstrata.health(inst.endpoint)
+        healthy = rustingstrata.health(inst.endpoint, api_key=instance_key(inst.id))
         if healthy:
             p["fails"] = 0
             inst.last_health_at = utcnow()
             if inst.status != "running":
-                served = rustingstrata.models(inst.endpoint)
+                served = rustingstrata.models(inst.endpoint, api_key=instance_key(inst.id))
                 inst.stats = {**(inst.stats or {}), "served_models": served, "served_model": served[0] if served else ""}
                 inst.status = "running"
                 event("inference", f"Instance {inst.name} prête ({int(time.time() - p['started'])} s)",

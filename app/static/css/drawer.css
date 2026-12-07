@@ -1,0 +1,41 @@
+/* Fenêtres modales « Ajouter … » (socle : drawer.js + templates/socle/drawer.html). Centrées sur ordinateur, avec marges sur mobile.
+   Couleurs : variables du projet si définies (--card, --ink, --line, --muted, --accent), sinon valeurs neutres. */
+dialog.drawer{position:fixed;inset:0;margin:auto;padding:0;border:0;width:min(600px,calc(100vw - 2rem));max-width:calc(100vw - 2rem);
+  height:auto;max-height:min(88dvh,860px);background:var(--card,#fff);color:var(--ink,#0b1220);border-radius:18px;
+  box-shadow:0 24px 64px rgba(11,18,32,.28);overflow:hidden}
+dialog.drawer[open]{display:flex;flex-direction:column;animation:drawer-in .26s cubic-bezier(.2,.8,.2,1)}
+dialog.drawer.closing{animation:drawer-out .18s ease-in forwards}
+dialog.drawer::backdrop{background:rgba(11,18,32,.5);backdrop-filter:blur(2px);animation:drawer-fade .26s ease}
+dialog.drawer.closing::backdrop{animation:drawer-fade .18s ease reverse forwards}
+.drawer-head{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:1.05rem 1.35rem;border-bottom:1px solid var(--line,#e2e8f3);background:var(--card,#fff)}
+.drawer-head h2{margin:0;font-size:1.15rem;display:flex;align-items:center;gap:.55rem}
+.drawer-head h2 i{color:var(--accent,var(--blue-600,#0164d9))}
+.drawer-close{display:inline-flex;align-items:center;justify-content:center;width:2.3rem;height:2.3rem;border-radius:10px;color:var(--muted,#5b6780);text-decoration:none;flex:none}
+.drawer-close:hover,.drawer-close:focus-visible{background:var(--line-2,#eef2f8);color:var(--ink,#0b1220)}
+.drawer-body{flex:1 1 auto;min-height:0;overflow:auto;padding:1.3rem 1.35rem 1.6rem;overscroll-behavior:contain}
+.drawer-body .grid{grid-template-columns:1fr!important}
+.drawer-body .btn[type=submit],.drawer-body button.btn:not(.btn-sm){width:100%;margin-top:.4rem}
+.drawer-body .drawer-hint{color:var(--muted,#5b6780);font-size:.88rem;margin:0 0 1rem}
+.drawer-body fieldset{border:1px solid var(--line,#e2e8f3);border-radius:12px;padding:.9rem 1rem 1rem;margin:0 0 1rem}
+.drawer-body legend{font-weight:600;padding:0 .4rem}
+@keyframes drawer-in{from{opacity:0;transform:translateY(14px) scale(.98)}to{opacity:1;transform:none}}
+@keyframes drawer-out{from{opacity:1;transform:none}to{opacity:0;transform:translateY(10px) scale(.98)}}
+@keyframes drawer-fade{from{opacity:0}to{opacity:1}}
+@media (max-width:640px){dialog.drawer{width:calc(100vw - 1.5rem);max-width:calc(100vw - 1.5rem);max-height:calc(100dvh - 3rem);border-radius:16px}
+  .drawer-head{padding:.9rem 1rem}.drawer-body{padding:1rem 1rem 1.3rem}}
+@media (prefers-reduced-motion:reduce){dialog.drawer[open],dialog.drawer.closing,dialog.drawer::backdrop{animation:none}}
+/* Sans JavaScript : le lien « Nouveau … » mène au formulaire, affiché dans la page. */
+html:not(.drawer-js) dialog.drawer:target{display:block;position:static;width:auto;max-width:none;height:auto;max-height:none;margin:0 0 1rem;box-shadow:none;border:1px solid var(--line,#e2e8f3)}
+
+.drawer-actions{display:flex;flex-wrap:wrap;gap:.5rem}
+.drawer-body hr{border:0;border-top:1px solid var(--line,#e2e8f3);margin:1.2rem 0}
+
+/* Facture d'achat structurée (commune aux projets) */
+.invoice-actions{display:flex;flex-wrap:wrap;gap:.5rem;margin-bottom:1rem}
+.invoice-sheet{overflow:hidden}
+.invoice-head{display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap;padding:1.2rem;border-bottom:1px solid var(--line,#e3e8f0)}
+.invoice-foot{display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap;padding:1rem 1.2rem;border-top:1px solid var(--line,#e3e8f0)}
+.invoice-empty{color:var(--muted,#5b6780);font-style:italic}
+td.invoice-empty{padding:2.2rem 1rem}
+[data-line-preview]:empty{display:none}
+.inline-form{display:inline-flex;margin:0}

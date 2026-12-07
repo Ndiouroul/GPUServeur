@@ -11,11 +11,16 @@ import time
 from . import EngineError, EngineUnavailable
 
 
-def models(endpoint, timeout=3):
+def _headers(api_key):
+    return {"Authorization": f"Bearer {api_key}"} if api_key else {}
+
+
+def models(endpoint, timeout=3, api_key=""):
     """Identifiants des modèles servis (GET /v1/models) ; liste vide si l'instance ne répond pas."""
     import requests
     try:
-        resp = requests.get(endpoint.rstrip("/") + "/v1/models", timeout=timeout, allow_redirects=False)
+        resp = requests.get(endpoint.rstrip("/") + "/v1/models", timeout=timeout, allow_redirects=False,
+                            headers=_headers(api_key))
         if resp.status_code != 200:
             return []
         data = resp.json().get("data") or []
@@ -24,19 +29,23 @@ def models(endpoint, timeout=3):
         return []
 
 
-def health(endpoint, timeout=3):
-    """Instance prête : /health en 200, ou à défaut au moins un modèle listé par /v1/models."""
+def health(endpoint, timeout=3, api_key=""):
+    """Instance prête : /health en 200 (RustingStrata répond 503 tant que le modèle charge), ou à défaut au moins un
+    modèle listé par /v1/models (moteurs compatibles sans /health)."""
     import requests
     try:
-        resp = requests.get(endpoint.rstrip("/") + "/health", timeout=timeout, allow_redirects=False)
+        resp = requests.get(endpoint.rstrip("/") + "/health", timeout=timeout, allow_redirects=False,
+                            headers=_headers(api_key))
         if resp.status_code == 200:
             return True
+        if resp.status_code == 503:
+            return False
     except requests.RequestException:
         pass
-    return bool(models(endpoint, timeout))
+    return bool(models(endpoint, timeout, api_key))
 
 
-def chat(endpoint, messages, model="", max_tokens=1024, temperature=0.4, timeout=60, json_mode=False):
+def chat(endpoint, messages, model="", max_tokens=1024, temperature=0.4, timeout=60, json_mode=False, api_key=""):
     """Renvoie {text, tokens_in, tokens_out, ms}. Lève EngineUnavailable / EngineError."""
     import requests
     body = {"model": model or "default", "messages": messages, "max_tokens": int(max_tokens),
@@ -46,7 +55,7 @@ def chat(endpoint, messages, model="", max_tokens=1024, temperature=0.4, timeout
     started = time.monotonic()
     try:
         resp = requests.post(endpoint.rstrip("/") + "/v1/chat/completions", json=body, timeout=timeout,
-                             allow_redirects=False)
+                             allow_redirects=False, headers=_headers(api_key))
     except requests.RequestException as exc:
         raise EngineUnavailable(type(exc).__name__)
     if resp.status_code in (429, 503) or resp.status_code >= 500:
@@ -67,18 +76,42 @@ def image_part(data, mime):
     return {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{base64.b64encode(data).decode()}"}}
 
 
-def build_command(binary, template, model_path, port, params, mmproj_path=""):
-    """Ligne de commande (liste, sans shell). Gabarit configurable (STRATA_ARGS), valeurs validées en amont."""
+DEFAULT_TEMPLATE = ("serve --model {model} --addr {host}:{port} --ctx {ctx} --parallel {parallel} --alias {alias} "
+                    "--no-webui {device}")
+# Le mode d'exécution est décidé par l'admission (politique CPU des réglages) : le gabarit ne peut pas l'imposer.
+MODE_FLAGS = ("--gpu", "--fast-cpu", "--backend")
+
+
+def build_command(binary, template, model_path, port, params, mmproj_path="", alias="model"):
+    """Ligne de commande RustingStrata (liste, sans shell) : `rustingstrata serve …` (docs/USAGE.md du moteur).
+
+    Gabarit configurable (STRATA_ARGS), valeurs validées en amont. `{device}` dépend du mode retenu
+    par l'admission (`params.run_mode`). En `gpu` et `gpu+offload`, il vaut `--gpu --backend cuda --vram-margin N` :
+    CUDA est imposé, donc jamais de repli Vulkan sur le GPU intégré. En débordement, RustingStrata place en mémoire
+    vive les experts qui ne tiennent pas en VRAM. En `cpu`, il vaut `--fast-cpu`, seulement si le réglage
+    gpu_required est désactivé.
+    La clé d'accès de l'instance passe par l'environnement (STRATA_API_KEY), jamais par la ligne de commande."""
+    import re
     import shlex
-    template = template or ("--model {model} --host {host} --port {port} --ctx-size {ctx} "
-                            "--n-gpu-layers {gpu_layers} --parallel {parallel} --threads {threads}")
+    template = template or DEFAULT_TEMPLATE
+    if params.get("run_mode") == "cpu":
+        device = ["--fast-cpu"]
+    else:
+        device = ["--gpu", "--backend", "cuda", "--vram-margin", str(int(params.get("vram_margin", 512)))]
     values = {"model": model_path, "port": str(int(port)), "host": params.get("host", "0.0.0.0"),
-              "ctx": str(int(params.get("ctx", 4096))), "gpu_layers": str(int(params.get("gpu_layers", 999))),
-              "parallel": str(int(params.get("parallel", 2))), "threads": str(int(params.get("threads", 4))),
-              "mmproj": mmproj_path}
+              "ctx": str(int(params.get("ctx", 4096))), "parallel": str(int(params.get("parallel", 2))),
+              "mmproj": mmproj_path, "alias": re.sub(r"[^A-Za-z0-9._:-]", "-", alias or "model")[:80]}
+    parts = shlex.split(template)
+    forbidden = [p for p in parts if p.split("=")[0] in MODE_FLAGS]
+    if forbidden or "{device}" not in parts:
+        raise ValueError("Gabarit STRATA_ARGS refusé : il doit contenir {device}, et le mode d'exécution "
+                         f"(GPU / CPU) relève des réglages ({', '.join(forbidden) or '{device} absent'}).")
     args = [binary]
-    for part in shlex.split(template):
-        args.append(part.format(**values))
+    for part in parts:
+        if part == "{device}":
+            args += device
+        else:
+            args.append(part.format(**values))
     if mmproj_path and "{mmproj}" not in template:
         args += ["--mmproj", mmproj_path]
     return args
