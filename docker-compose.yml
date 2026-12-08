@@ -146,7 +146,9 @@ services:
     container_name: ygpu-seaweedfs
     image: chrislusf/seaweedfs:3.80
     command: ["server", "-s3", "-s3.port=8333", "-s3.config=/etc/seaweedfs/s3.json", "-dir=/data",
-              "-master.volumeSizeLimitMB=4096"]
+              # Volumes de 1 Go sans préallocation : évite les fichiers .dat de 4 Go réservés d'avance
+              # (14 volumes = 56 Go pour 4,5 Go de données réelles avant réglage).
+              "-master.volumeSizeLimitMB=1024", "-master.volumePreallocate=false"]
     volumes:
       - seaweed_data:/data
       - ./seaweedfs-s3.local.json:/etc/seaweedfs/s3.json:ro   # généré, non versionné (clés YGPU_SEAWEED_*)
@@ -212,7 +214,9 @@ services:
     build: {context: ., dockerfile: dockerfiles/Dockerfile.processing}
     image: ygpu/processing:dev
     # GPU NVIDIA pour les entraînements complets (Full FT des modèles de conversation de chaque application).
-    gpus: all
+    # CDI (nvidia-container-toolkit) plutôt que `gpus: all` : Docker 29 n'arrive pas à résoudre `--gpus` tant que le
+    # runtime « nvidia » n'est pas enregistré et retombe sur une détection AMD (« AMD CDI spec not found »).
+    devices: ["nvidia.com/gpu=all"]
     environment:
       <<: *app-env
       HF_HOME: /app/storage/hf-cache
@@ -239,8 +243,9 @@ services:
     build: {context: ., dockerfile: dockerfiles/Dockerfile.inference}
     command: ["python", "-m", "gpuserv.supervisor"]
     # GPU NVIDIA de l'hôte (pilote + nvidia-container-toolkit), obligatoire : l'inférence ne s'exécute jamais sur
-    # le CPU ; sans GPU visible, aucune instance ne démarre.
-    gpus: all
+    # le CPU ; sans GPU visible, aucune instance ne démarre. CDI plutôt que `gpus: all` (cf. commentaire de
+    # ygpu-processing : bug de résolution `--gpus` de Docker 29).
+    devices: ["nvidia.com/gpu=all"]
     environment:
       <<: *app-env
       STRATA_BIN: /opt/rustingstrata/${YGPU_STRATA_BIN_NAME:-rustingstrata}
@@ -249,7 +254,9 @@ services:
     volumes:
       - ygpu_storage:/app/storage
       - ${RUSTINGSTRATA_DIR:-./inference/bin}:/opt/rustingstrata:ro
-    networks: [backend]
+    networks:
+      backend:
+        aliases: [inference]   # INFERENCE_HOST=inference (cf. app-env) : endpoint des instances
     healthcheck: {disable: true}
     depends_on:
       ygpu-bootstrap: {condition: service_completed_successfully}

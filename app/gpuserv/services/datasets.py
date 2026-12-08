@@ -77,9 +77,10 @@ def create(form):
     app_code = form.get("app_code") or None
     if app_code and not Session.scalar(select(ClientApp.id).where(ClientApp.code == app_code)):
         raise DomainError("Application inconnue.")
-    slug, n = slugify(f"{app_code or 'commun'}-{name}")[:70], 2
+    base = slugify(f"{app_code or 'commun'}-{name}")
+    slug, n = base[:70], 2
     while Session.scalar(select(Dataset.id).where(Dataset.slug == slug)):
-        slug, n = f"{slugify(f'{app_code or 'commun'}-{name}')[:66]}-{n}", n + 1
+        slug, n = f"{base[:66]}-{n}", n + 1
     d = Dataset(slug=slug, name=name, kind=kind, app_code=app_code, description=(form.get("description") or "")[:4000])
     Session.add(d)
     Session.flush()

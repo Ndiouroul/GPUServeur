@@ -1,9 +1,12 @@
 # Image du superviseur d'inférence RustingStrata (README §6.4) : même code Y-GPU que l'image applicative, sur une
 # base CUDA. RustingStrata compile ses noyaux CUDA au premier lancement avec NVRTC (bibliothèque du toolkit, pas du
-# pilote) ; le pilote NVIDIA et nvidia-smi sont fournis par l'hôte (nvidia-container-toolkit, `gpus: all`).
+# pilote) ; le pilote NVIDIA et nvidia-smi sont fournis par l'hôte (nvidia-container-toolkit, devices CDI).
 # Aucune inférence sur le CPU : sans GPU NVIDIA visible, aucune instance ne démarre.
 # Build : docker build -f dockerfiles/Dockerfile.inference -t ygpu/inference:dev .
-FROM nvidia/cuda:12.9.1-base-ubuntu24.04
+# CUDA 12.4 : le runtime doit rester ≤ la version supportée par le pilote hôte (550.x = CUDA 12.4).
+# Une GeForce ne supporte pas la « forward compatibility » : une image 12.9 échoue avec
+# CUDA_ERROR_COMPAT_NOT_SUPPORTED_ON_DEVICE dès l'initialisation.
+FROM nvidia/cuda:12.4.0-base-ubuntu22.04
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -12,12 +15,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        python3 python3-venv cuda-nvrtc-12-9 libvulkan1 libxext6 libegl1 \
+        python3 python3-venv cuda-nvrtc-12-4 libvulkan1 libxext6 libegl1 \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 COPY requirements/app.txt /tmp/app.txt
-RUN python3 -m venv /opt/venv && /opt/venv/bin/pip install -r /tmp/app.txt && rm /tmp/app.txt
+RUN --mount=type=cache,target=/root/.cache/pip \
+    python3 -m venv /opt/venv \
+    && PIP_NO_CACHE_DIR=0 /opt/venv/bin/pip install --retries 20 --timeout 120 -r /tmp/app.txt \
+    && rm /tmp/app.txt
 
 COPY --chown=root:root app/gpuserv /app/gpuserv
 COPY --chown=root:root app/templates /app/templates

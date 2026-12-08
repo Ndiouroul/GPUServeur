@@ -1,0 +1,12 @@
+{% extends "auth/_layout.html" %}
+{% block title %}Mot de passe oublié{% endblock %}
+{% block card %}
+<h1>Mot de passe oublié</h1>
+<p class="muted">Indiquez votre email ou votre pseudo : nous vous enverrons un lien de réinitialisation sécurisé.</p>
+<form class="form" method="post">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="field"><label for="identifier">Email ou pseudo</label><input id="identifier" name="identifier" required autofocus></div>
+  <button class="btn btn-lg btn-block" type="submit">Envoyer le lien</button>
+</form>
+<p class="center" style="margin-top:1.4rem"><a href="{{ url_for('auth.login') }}">Retour à la connexion</a></p>
+{% endblock %}

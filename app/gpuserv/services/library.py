@@ -184,16 +184,20 @@ def accessible_to(app):
 
 
 def ensure_defaults():
-    """Modèles initiaux du README (§6.1, §6.2), enregistrés sans téléchargement (à lancer depuis le tableau de bord)."""
+    """Modèles initiaux enregistrés sans téléchargement (à lancer/planifiés par provision).
+
+    Désactivable via BASE_CHAT_REPO/BASE_VALIDATION_REPO vides : permet de garantir qu'UN SEUL modèle
+    (Qwen 3.5 4B GGUF + mmproj) est prévu/téléchargé.
+    """
     cfg = current_app.config
-    for repo, name, family in ((cfg["BASE_CHAT_REPO"], "Qwen 3.5 0.8B — conversation", "conversation"),
-                               (cfg["BASE_VALIDATION_REPO"], "Qwen 3 4B multimodal — validation", "validation")):
+    for repo, name, family in ((cfg.get("BASE_CHAT_REPO"), "Qwen 3.5 0.8B — conversation", "conversation"),
+                               (cfg.get("BASE_VALIDATION_REPO"), "Qwen 3.5 4B multimodal — validation", "validation")):
         if repo and hf.REPO_RE.match(repo) and not Session.scalar(select(ModelEntry.id).where(
                 ModelEntry.hf_repo == repo, ModelEntry.app_code.is_(None))):
             Session.add(ModelEntry(slug=_unique_slug(repo.split("/")[-1]), name=name, family=family, kind="base",
                                    hf_repo=repo, multimodal=family == "validation",
-                                   notes="Modèle initial du cahier des charges : fiche et fichiers à récupérer "
-                                         "depuis la bibliothèque (compatibilité GGUF / MMProj à confirmer)."))
+                                   notes="Modèle initial : fiche et fichiers à récupérer depuis la bibliothèque "
+                                         "(compatibilité GGUF / MMProj à confirmer)."))
             event("library", f"Modèle initial enregistré : {repo}")
 
 

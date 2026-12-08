@@ -1,0 +1,7 @@
+{% extends "emails/_layout.html" %}
+{% block content %}
+<h1 style="margin:0 0 14px;font-size:22px">Réinitialisation du mot de passe</h1>
+<p style="font-size:15px;line-height:1.6;color:#26324a">Cliquez sur le bouton ci-dessous pour choisir un nouveau mot de passe. Ce lien expire dans 2 heures et ne sert qu'une fois.</p>
+<p style="margin:24px 0"><a href="{{ link }}" style="display:inline-block;background:#1d5bd6;color:#fff;text-decoration:none;padding:13px 22px;border-radius:10px;font-weight:700">Choisir un nouveau mot de passe</a></p>
+<p style="font-size:13px;color:#5b6780">Vous n'avez rien demandé ? Votre mot de passe actuel reste valable.</p>
+{% endblock %}

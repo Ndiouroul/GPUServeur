@@ -1,29 +1,18 @@
-# Surcharge GPU NVIDIA (nécessite nvidia-container-toolkit) :
+# Surcharge GPU NVIDIA (nécessite nvidia-container-toolkit avec CDI) :
 #   docker compose -f docker-compose.yml -f docker-compose.gpu.yml --profile inference --profile training up -d
+#
+# L'accès GPU des services d'inférence et d'entraînement est déclaré dans docker-compose.yml (devices CDI).
+# Cette surcharge ajoute le GPU au worker (mesures nvidia-smi) et, en profil monitoring, au collecteur DCGM.
+# Les noms de services sont ceux du projet (« ygpu-* ») : une surcharge sur des noms inexistants crée des
+# services fantômes sans image et fait échouer tout le projet.
 services:
-  inference:
-    deploy:
-      resources:
-        reservations:
-          devices: [{driver: nvidia, count: all, capabilities: [gpu]}]
-  processing:
-    deploy:
-      resources:
-        reservations:
-          devices: [{driver: nvidia, count: all, capabilities: [gpu]}]
-  worker:
+  ygpu-worker:
     # nvidia-smi pour les mesures GPU du worker (lecture seule).
-    deploy:
-      resources:
-        reservations:
-          devices: [{driver: nvidia, count: all, capabilities: [utility]}]
+    devices: ["nvidia.com/gpu=all"]
   dcgm-exporter:
     profiles: ["monitoring"]
     image: nvcr.io/nvidia/k8s/dcgm-exporter:3.3.8-3.6.0-ubuntu22.04
     cap_add: ["SYS_ADMIN"]
     networks: [backend]
     restart: unless-stopped
-    deploy:
-      resources:
-        reservations:
-          devices: [{driver: nvidia, count: all, capabilities: [gpu]}]
+    devices: ["nvidia.com/gpu=all"]

@@ -1,0 +1,11 @@
+{% extends "emails/_layout.html" %}
+{% block content %}
+<p style="margin:0 0 8px;font-size:13px;color:#1d5bd6;font-weight:700;text-transform:uppercase">Facture</p>
+<h1 style="margin:0 0 14px;font-size:22px">N° {{ invoice.number }}</h1>
+<table style="width:100%;border-collapse:collapse;font-size:14px">
+  {% for l in sale.lines %}<tr><td style="padding:6px 0">{{ l.name }} × {{ l.quantity | qty }}</td><td style="text-align:right">{{ l.line_total | fcfa }}</td></tr>{% endfor %}
+  {% if sale.discount %}<tr><td style="padding:6px 0;color:#5b6780">Réduction</td><td style="text-align:right">− {{ sale.discount | fcfa }}</td></tr>{% endif %}
+  <tr><td style="padding:12px 0;border-top:1px solid #eef2f8;font-weight:700">Total</td><td style="text-align:right;border-top:1px solid #eef2f8;font-weight:700;font-size:18px">{{ sale.total | fcfa }}</td></tr>
+</table>
+<p style="margin:22px 0"><a href="{{ link }}" style="display:inline-block;background:#1d5bd6;color:#fff;text-decoration:none;padding:12px 20px;border-radius:10px;font-weight:700">Voir la facture</a></p>
+{% endblock %}

@@ -68,8 +68,10 @@ class Config:
         # Hugging Face (§7.1). Aucune donnée utilisateur n'est jamais envoyée à Hugging Face.
         self.HF_TOKEN = os.getenv("HF_TOKEN", "")
         self.HF_ENDPOINT = (os.getenv("HF_ENDPOINT") or "https://huggingface.co").rstrip("/")
-        self.BASE_CHAT_REPO = os.getenv("BASE_CHAT_REPO", "Qwen/Qwen3.5-0.8B")
-        self.BASE_VALIDATION_REPO = os.getenv("BASE_VALIDATION_REPO", "Qwen/Qwen3-VL-4B-Instruct-GGUF")
+        # Désactivé par défaut : le déploiement cible n'utilise qu'un seul modèle (validation 4B + mmproj).
+        self.BASE_CHAT_REPO = os.getenv("BASE_CHAT_REPO", "")
+        # Désactivé par défaut : le plan Cons (settings.cons) enregistre/télécharge le modèle unique.
+        self.BASE_VALIDATION_REPO = os.getenv("BASE_VALIDATION_REPO", "")
 
         # Moteur d'inférence (§6) : RustingStrata, lancé par le superviseur du conteneur ygpu-inference.
         self.INFERENCE_ENGINE = os.getenv("INFERENCE_ENGINE", "rustingstrata")

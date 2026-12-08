@@ -45,6 +45,7 @@ def tick():
     _step(report, "training_admitted", training.schedule)
     if _every("cons_plan", 60):
         _step(report, "cons_plan", provision.ensure)
+        _step(report, "cons_arbitrate", provision.arbitrate)
     _step(report, "tasks_requeued", tasks.requeue_stale)
     if _every("alerts", 30):
         _step(report, "alerts", alerts.evaluate)

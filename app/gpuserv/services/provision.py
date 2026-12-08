@@ -1,11 +1,11 @@
 """Plan des modèles Cons (réglages « cons ») : ce que Y-GPU prépare seul, de façon idempotente, à chaque tick.
 
 - **Validation, pour toutes les applications** (`validation_apps`) : une instance multimodale partagée
-  (Qwen3.5-4B GGUF + MMProj) qui vérifie images et documents.
-- **Conversation, pour les seules applications conversationnelles** (`conversation_apps` : Y-Food, Y-Shops,
-  Y-Motors, Y-Thioune) : chacune a **son propre** modèle Qwen3.5-0.8B (« <app> Conversation Model », servi en
-  GGUF par son instance dédiée), spécialisable par entraînement complet sans mélanger les connaissances.
-- **Base d'entraînement** : Qwen3.5-0.8B en poids Transformers (safetensors), point de départ du premier Full FT ;
+  Qwen3.5-4B **Q4_K_M** (GGUF) + **mmproj** (images/documents).
+- **Conversation** (`conversation_apps` : Y-Thioune, Y-Food, Y-Motors, Y-Shops, Daaradji) : chacune a **son propre**
+  modèle Qwen3.5-0.8B **Q4_K_M** (« <app> Conversation Model », GGUF, instance dédiée), spécialisable par full
+  fine-tuning sur le domaine de l'application (sans mélanger les connaissances).
+- **Base d'entraînement** : Qwen3.5-0.8B en poids Transformers (safetensors), point de départ du Full FT ;
   les suivants repartent de la dernière version spécialisée de l'application.
 - **Droits** : le service « chat » n'est ouvert qu'aux applications conversationnelles ; « training » aussi.
 
@@ -14,12 +14,13 @@ sont pas réimposés (seuls les éléments absents sont créés ; une instance n
 n'a jamais démarré). Sans GPU, l'admission refuse le démarrage et le motif reste affiché sur l'instance.
 """
 import logging
+from datetime import timedelta
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from ..db import Session
 from ..models import ClientApp, Instance, ModelEntry, ModelVersion, Task
-from ..utils import Conflict, DomainError
+from ..utils import Conflict, DomainError, utcnow
 from . import apps as apps_svc, instances, library, settings
 from .common import event
 
@@ -107,6 +108,42 @@ def _services(p):
         event("apps", f"Plan Cons : services de {a.code} = {', '.join(a.services)}", ref_type="app", ref_id=a.id)
 
 
+def _conv_instance_name(code):
+    return f"conversation-{code}"
+
+
+def _all_conv_names(p):
+    return [_conv_instance_name(c) for c in p["conversation_apps"] if apps_svc.by_code(c)]
+
+
+def _estimated_vram_mb(inst):
+    """Estimation VRAM (Mo) pour une instance, 0 si inconnue/local."""
+    try:
+        if inst is None or inst.engine == "local":
+            return 0
+        return int(instances.estimate(inst).get("vram_mb", 0)) + int((inst.params or {}).get("vram_margin", 512))
+    except Exception:
+        return 0
+
+
+def _can_run_parallel(p):
+    """Calcul prealable: les 5 conversations 0.8B tiennent-elles avec la validation 4B ?"""
+    from . import resources, settings as _settings
+    conv_names = set(_all_conv_names(p))
+    insts = Session.scalars(select(Instance).where(Instance.name.in_(conv_names | {VALIDATION_INSTANCE}))).all()
+    by = {i.name: i for i in insts}
+    val = by.get(VALIDATION_INSTANCE)
+    convs = [by[n] for n in conv_names if by.get(n)]
+    if not val or not convs:
+        return False
+    need = sum(_estimated_vram_mb(i) for i in convs) + _estimated_vram_mb(val)
+    avail = resources.vram_available()
+    if avail is None:
+        return False
+    # vram_available() déduit déjà vram_reserve_mb : ne pas le compter une seconde fois.
+    return need <= avail
+
+
 def ensure():
     """Applique le plan (idempotent). Renvoie un compte rendu des actions du tick."""
     p = plan()
@@ -114,43 +151,166 @@ def ensure():
         return {}
     cfg, report = p["cfg"], {}
     _services(p)
-    # Validation multimodale partagée.
-    vm = _model(VALIDATION_SLUG, name="Qwen3.5-4B multimodal — validation Cons", family="validation", kind="base",
+
+    # 1) Validation multimodale partagee : Qwen 3.5 4B Q4 + mmproj (images/documents).
+    vm = _model(VALIDATION_SLUG, name="Qwen3.5-4B Q4 multimodal — validation", family="validation", kind="base",
                 hf_repo=cfg["validation_repo"], architecture="Qwen3_5ForConditionalGeneration", params_b=4.0,
                 license="apache-2.0", multimodal=True, context_length=262144,
-                notes="Plan Cons : validation des images et documents de toutes les applications.")
+                notes="Validation multimodale (images + documents) : GGUF Q4 + mmproj.")
     _download_once(vm, cfg["validation_files"], report, "validation")
     vv = _ready_version(vm, "gguf")
     if vv is not None and not library.file_of(vv, "mmproj"):
         vv = None
-    _autostart(_instance(VALIDATION_INSTANCE, "validation", vv, [], cfg["validation_ctx"], report), report)
-    # Base d'entraînement (poids Transformers).
-    base = _model(TRAINING_BASE_SLUG, name="Qwen3.5-0.8B — base d'entraînement Cons", family="conversation",
-                  kind="base", hf_repo=cfg["training_repo"], architecture="Qwen3_5ForConditionalGeneration",
-                  params_b=0.8, license="apache-2.0", context_length=262144,
-                  notes="Plan Cons : point de départ du Full FT des modèles de conversation des applications.")
-    _download_once(base, "*.safetensors *.json merges.txt vocab.json chat_template.jinja", report, "base")
-    # Un modèle de conversation propre à chaque application conversationnelle.
-    for code in p["conversation_apps"]:
-        if not apps_svc.by_code(code):
-            continue
-        m = library.specialized_model(code)
-        if not m.hf_repo:
-            m.hf_repo, m.architecture, m.params_b, m.license = cfg["conversation_repo"], \
-                "Qwen3_5ForConditionalGeneration", 0.8, "apache-2.0"
-            m.notes = (f"Plan Cons : modèle de conversation propre à {code} (Qwen3.5-0.8B), spécialisé par "
-                       "entraînement complet sur les données de l'application.")
-        _download_once(m, cfg["conversation_files"], report, f"conversation:{code}")
-        _autostart(_instance(f"conversation-{code}", "conversation", _ready_version(m, "gguf"), [code],
-                             cfg["conversation_ctx"], report), report)
+    val_inst = _instance(VALIDATION_INSTANCE, "validation", vv, [], cfg["validation_ctx"], report)
+
+    # 2) Base d'entrainement (poids Transformers) pour full-finetuner les 0.8B par domaine.
+    if cfg.get("training_enabled"):
+        base = _model(TRAINING_BASE_SLUG, name="Qwen3.5-0.8B — base d'entraînement", family="conversation",
+                      kind="base", hf_repo=cfg["training_repo"], architecture="Qwen3_5ForConditionalGeneration",
+                      params_b=0.8, license="apache-2.0", context_length=262144,
+                      notes="Point de départ du full fine-tuning des modèles de conversation par application.")
+        _download_once(base, "*.safetensors *.json merges.txt vocab.json chat_template.jinja", report, "base")
+
+    # 3) 5 modeles de conversation Qwen 3.5 0.8B Q4, un par application (personnalisables par FT).
+    conv_insts = []
+    if cfg.get("conversation_models_enabled"):
+        for code in p["conversation_apps"]:
+            if not apps_svc.by_code(code):
+                continue
+            m = library.specialized_model(code)
+            if not m.hf_repo:
+                m.hf_repo, m.architecture, m.params_b, m.license = cfg["conversation_repo"], \
+                    "Qwen3_5ForConditionalGeneration", 0.8, "apache-2.0"
+            m.notes = (f"Modèle de conversation propre à {code} (Qwen3.5-0.8B Q4), à spécialiser par full fine-tuning "
+                       "sur le domaine de l'application.")
+            _download_once(m, cfg["conversation_files"], report, f"conversation:{code}")
+            inst = _instance(_conv_instance_name(code), "conversation", _ready_version(m, "gguf"), [code],
+                             cfg["conversation_ctx"], report)
+            if inst:
+                conv_insts.append(inst)
+
+    # Demarrage : conversations prioritaires. La validation ne demarre auto que si elle tient en parallele.
+    for inst in conv_insts:
+        _autostart(inst, report)
+    if val_inst and not cfg.get("arbitration_enabled"):
+        _autostart(val_inst, report)
+    elif val_inst and _can_run_parallel(p):
+        _autostart(val_inst, report)
+    # sinon: validation arretee, lancee a la demande par arbitrate().
+
     if report:
         log.info("Plan Cons : %s", report)
     return report
 
 
-def status():
-    """Vue du tableau de bord : état de chaque élément du plan."""
+def arbitrate():
+    """Arbitrage memoire (toutes les ~60s).
+
+    - Les 5 modeles de conversation 0.8B sont prioritaires.
+    - Si tout (5x0.8B + 1x4B+mmproj) tient en memoire: tout tourne en parallele.
+    - Sinon: la validation 4B ne tourne que sur demande. Quand une demande de validation arrive,
+      on arrete les conversations les moins utilisees pour faire de la place, on demarre la validation,
+      on traite, puis quand la file est vide depuis validation_idle_seconds on redemarre les conversations.
+    """
+    from datetime import timedelta
+    from . import inference as _inf, resources as _res
     p = plan()
+    cfg = p["cfg"]
+    if not p["enabled"] or not cfg.get("arbitration_enabled"):
+        return {}
+
+    val = Session.scalar(select(Instance).where(Instance.name == VALIDATION_INSTANCE))
+    conv_names = _all_conv_names(p)
+    convs = [i for i in Session.scalars(select(Instance).where(Instance.name.in_(conv_names))).all()]
+    if not val or not convs:
+        return {}
+
+    pending = Session.scalar(select(func.count()).select_from(_inf.InferenceRequest).where(
+        _inf.InferenceRequest.kind == "validate", _inf.InferenceRequest.status.in_(("queued", "running")))) or 0
+
+    # Cas 1 : tout tient en parallele -> tout doit tourner.
+    if _can_run_parallel(p):
+        changed = []
+        for inst in convs + [val]:
+            if inst.desired_state != "running" and inst.status in ("stopped", "failed"):
+                try:
+                    instances.start(inst); changed.append(f"start:{inst.name}")
+                except DomainError:
+                    pass
+        return {"mode": "parallel", "pending": pending, "changed": changed}
+
+    # Cas 2 : pas assez de memoire pour tout -> bascule a la demande.
+    report = {"mode": "swap", "pending": pending}
+
+    def _can_fit_validation(stopped_ids):
+        # estimation: validation + convs encore actives (non stoppees)
+        active = [c for c in convs if c.id not in stopped_ids and c.desired_state == "running" and c.status in ("running", "starting")]
+        need = _estimated_vram_mb(val) + sum(_estimated_vram_mb(c) for c in active)
+        avail = _res.vram_available()
+        if avail is None:
+            # sans mesure GPU, on ne peut pas calculer -> on arrete tout sauf si deja arrete
+            return len(active) == 0
+        # vram_available() déduit déjà vram_reserve_mb : ne pas le compter une seconde fois.
+        return need <= avail
+
+    if pending > 0:
+        # Demandes en attente : liberer de la place puis demarrer la validation.
+        if val.status not in ("running", "starting"):
+            running_convs = [c for c in convs if c.status in ("running", "starting") and c.desired_state != "stopped"]
+            # moins utilise = dernier usage le plus ancien (jamais utilise d'abord)
+            def last_use(i):
+                return (i.stats or {}).get("last_at") or ""
+            stopped_ids = set()
+            for inst in sorted(running_convs, key=last_use):
+                if _can_fit_validation(stopped_ids):
+                    break
+                instances.stop(inst)
+                stopped_ids.add(inst.id)
+                report.setdefault("stopped", []).append(inst.name)
+            if _can_fit_validation(stopped_ids):
+                try:
+                    instances.start(val)
+                    report["validation"] = "starting"
+                except DomainError as exc:
+                    report["validation_blocked"] = str(exc)[:200]
+            else:
+                report["validation"] = "waiting_capacity"
+        return report
+
+    # Pas de demande en attente : si validation inactive depuis assez longtemps, la couper et relancer les convs.
+    idle_s = int(cfg.get("validation_idle_seconds", 120))
+    last = (val.stats or {}).get("last_at")
+    idle = True
+    if last:
+        try:
+            from datetime import datetime
+            t = datetime.fromisoformat(str(last).replace("Z", "+00:00"))
+            if t.tzinfo is None:
+                t = t.replace(tzinfo=utcnow().tzinfo)
+            idle = (utcnow() - t) >= timedelta(seconds=idle_s)
+        except Exception:
+            idle = val.status in ("stopped", "failed")
+    else:
+        idle = val.status != "running" or not val.started_at
+
+    if idle and val.desired_state != "stopped" and val.status in ("running", "starting"):
+        instances.stop(val)
+        report["validation"] = "stopping_idle"
+    # relancer les conversations arretees (si validation pas en cours / en arret)
+    if val.status in ("stopped", "failed", "stopping") or val.desired_state == "stopped":
+        for inst in convs:
+            if inst.desired_state != "running" and inst.status in ("stopped", "failed"):
+                try:
+                    instances.start(inst); report.setdefault("restarted", []).append(inst.name)
+                except DomainError:
+                    pass
+    return report
+
+
+def status():
+    """Vue du tableau de bord : etat de chaque element du plan."""
+    p = plan()
+    cfg = p["cfg"]
     rows = []
 
     def add(label, slug=None, model=None, instance=None):
@@ -159,10 +319,12 @@ def status():
         rows.append({"label": label, "model": m, "instance": inst,
                      "version": _ready_version(m, "gguf") or _ready_version(m, "weights") if m else None})
 
-    add("Validation (toutes les applications)", VALIDATION_SLUG, instance=VALIDATION_INSTANCE)
-    add("Base d'entraînement Qwen3.5-0.8B", TRAINING_BASE_SLUG)
-    for code in p["conversation_apps"]:
-        m = Session.scalar(select(ModelEntry).where(ModelEntry.app_code == code, ModelEntry.kind == "finetuned",
-                                                    ModelEntry.family == "conversation"))
-        add(f"Conversation {code}", model=m, instance=f"conversation-{code}")
+    add("Validation multimodale Qwen3.5-4B Q4 (+mmproj)", VALIDATION_SLUG, instance=VALIDATION_INSTANCE)
+    if cfg.get("training_enabled"):
+        add("Base d'entraînement Qwen3.5-0.8B (full FT)", TRAINING_BASE_SLUG)
+    if cfg.get("conversation_models_enabled"):
+        for code in p["conversation_apps"]:
+            m = Session.scalar(select(ModelEntry).where(ModelEntry.app_code == code, ModelEntry.kind == "finetuned",
+                                                        ModelEntry.family == "conversation"))
+            add(f"Conversation {code} — Qwen3.5-0.8B Q4", model=m, instance=f"conversation-{code}")
     return {"plan": p, "rows": rows}

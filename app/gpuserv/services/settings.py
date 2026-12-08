@@ -38,16 +38,20 @@ DEFAULTS = {
     "training": {"default_split": [0.9, 0.05, 0.05], "max_rows": 2000000, "max_text_chars": 32000,
                  "stalled_minutes": 30},
     "backups": {"hour": 2, "retention_days": 14, "verify": True},
-    # Plan des modèles Cons (provision.py) : une instance de validation multimodale partagée (Qwen3.5-4B + MMProj)
-    # pour toutes les applications, et un modèle de conversation Qwen3.5-0.8B propre à chaque application
-    # conversationnelle (spécialisable par entraînement complet). Fichiers : motifs séparés par des espaces.
+    # Plan des modèles Cons (provision.py) :
+    # - 1 modèle de validation multimodal Qwen 3.5 4B Q4 (GGUF + mmproj), 1 instance partagée.
+    # - 5 modèles de conversation Qwen 3.5 0.8B Q4 (un par app), chacun avec sa propre instance,
+    #   spécialisés par application et full-finetunables (base Transformers 0.8B téléchargée).
     "cons": {"enabled": True, "auto_start": True,
-             "validation_repo": "unsloth/Qwen3.5-4B-GGUF", "validation_files": "Qwen3.5-4B-Q8_0.gguf mmproj-F16.gguf",
-             "conversation_repo": "unsloth/Qwen3.5-0.8B-GGUF", "conversation_files": "Qwen3.5-0.8B-Q8_0.gguf",
+             "validation_repo": "unsloth/Qwen3.5-4B-GGUF", "validation_files": "Qwen3.5-4B-Q4_K_M.gguf mmproj-F16.gguf",
+             "conversation_models_enabled": True, "training_enabled": True,
+             "conversation_repo": "unsloth/Qwen3.5-0.8B-GGUF", "conversation_files": "Qwen3.5-0.8B-Q4_K_M.gguf",
              "training_repo": "Qwen/Qwen3.5-0.8B",
-             "conversation_apps": "efood eshops emotors etune",
+             "conversation_apps": "etune efood emotors eshops daraji",
              "validation_apps": "efood eshops emotors etune etransit daraji",
-             "validation_ctx": 8192, "conversation_ctx": 8192},
+             "validation_ctx": 8192, "conversation_ctx": 8192,
+             # Arbitrage mémoire : validation 4B et conversations 0.8B ne tournent pas ensemble si ça ne tient pas.
+             "arbitration_enabled": True, "arbitration_interval_seconds": 60, "validation_idle_seconds": 120},
 }
 
 
